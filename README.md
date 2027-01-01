@@ -1,48 +1,40 @@
-# Please Remain Flat
+# Fold & Fly
 
-You are Specimen 07, a paper cutout trying to escape the Department of Dimensional Compliance. Move through a 3D facility, turn edge-on to disappear, and fold yourself at the scarf to slide under machinery.
+Fold a paper plane, launch it over the islands and steer through a trail of coins. The closer your folds land to the target rings, the farther you fly.
 
-## Play on iPad
+## Play in Xogot
 
-Clone or download this repository, open the folder with `project.godot` in Xogot and press Play. Use landscape orientation. All geometry, textures and audio are included. No plug-ins or accounts are needed to run the game.
+1. Download the project ZIP and extract it in Files, or clone this repository into a new folder.
+2. In Xogot, import the folder containing `project.godot` and let the assets finish importing.
+3. Press **Play**, then tap **Fold plane**. The game supports portrait and landscape. On a computer you can use the mouse.
 
-- Drag the left stick to walk. You can also start a drag anywhere in the lower left part of the screen.
-- Tap **EDGE** to turn sideways and **FOLD** to fold down. Tap **STAND** to return to normal speed.
-- Reception is untimed. Get past the counter and the cabinets, then approach the gold marker. Tap **SEARCH** to take the passkey. Walk around the desk to reach the exit. The clock starts as you enter room 02.
-- Search marked desks for keys, medkits and a temporary speed boost. One passkey opens the exit in the room where you found it. Each drawer opens once.
-- When the doors have identical numbers, watch the signs and readers. A false door can damage you once. Step on gold plates to lower bridges.
-- You have three sheets of health. A hit tears one sheet and a medkit restores one, up to three. A monster hit adds its clue to the Field Guide. Lose all three sheets and the run ends.
+Start each drag on the orange dot. Pull it toward the green ring and lift your finger when the percentage looks good. **Undo** lets you retry any fold before launch. The game scores your release before aligning the next crease.
 
-Use WASD or the arrows to walk, Q for Edge, E or Space for Fold, F to search and P or Escape to pause. Mouse drags and clicks work too.
+Tap **Launch!** and hold anywhere in the sky to climb. Release to dive. Your folds determine range and your steering determines which bonus coins you collect. Each pickup pays two extra coins. Tap the pause button to take a break.
 
-## Choose a route
+## Build a better plane
 
-**Begin Escape** rolls a new 20-door route. Recover all 20 cranes for a different ending.
+- **Shop** upgrades copy paper to premium bond, cardstock, carbon paper and steel foil. The ruler widens the perfect zone. The crease press reduces penalties for misses. Folding lines add a crosshair and magnetic snap.
+- **Blueprints** teaches the five-fold Skywing, six-fold Comet and eight-fold Paper Reactor. Learning a plane selects it. You can switch back to any plane you own.
+- **Paper Reactor** adds up to 80% range based on the accuracy of its eight folds. Install it once, then tap the boost control before launching to turn it on or off. Refolding keeps your highest power.
+- A boosted launch burns five spare sheets. Every landing returns two sheets, or three for at least 90% accuracy. You can also buy a 15-sheet pack. Ordinary flights are always free, even at zero sheets.
 
-**Daily File** sets one 20-door layout per UTC date. Practice a route and try to beat your best time for the day.
+Records, coins, sheet supply, tools, blueprints, reactor and settings save locally in `user://fold_and_fly.cfg`. A flight in progress ends if you close the game. All purchases use coins earned in the game.
 
-**Night Shift** takes you through 100 doors. The clock starts at 45 seconds when you leave reception. Every timed exit adds seven seconds and each crane after reception adds five, up to a minute. Running out of time ends the shift.
+## Development
 
-All three modes start at reception every time. **Replay File** repeats the route. After you finish, later attempts compare your time at each door with your best finish on that route. Green splits mean you're on pace or ahead. The device keeps splits for up to twelve routes.
-
-The game saves records, settings and Field Guide notes locally. Build 04 discards older wing checkpoints. Browser storage is separate from Xogot and may be unavailable in private browsing. The game includes sudden sounds, blinking lights and jump scares. Use Settings to adjust sound, enable reduced motion or switch off jump scares.
-
-## Building
-
-Tested with Godot 4.7.2, GDScript and the Compatibility renderer. For a web build, install matching Godot export templates. Run from this folder.
+Godot 4, GDScript and the Compatibility renderer. All assets are bundled. No extensions, accounts or network connection are needed for play. The opening scene draws at runtime.
 
 ```sh
 godot --headless --import
-godot --headless --script test.gd
-mkdir -p ../web
-godot --headless --export-release Web ../web/index.html
-python3 -m http.server 3000 --directory ../web
+godot --headless --script res://tests/test.gd
+godot
 ```
 
-Visit http://localhost:3000 in a browser with WebGL 2. The export is single-threaded. Serve the entire folder over HTTP or HTTPS. The Web ZIP can also be uploaded as a browser game with index.html at its root.
+The test suite checks fold geometry, touch interactions, undo, flight range, bonus coins, upgrades, saving and reactor fuel. It uses a separate temporary save. Tested in desktop Godot 4.3 and 4.7.2 with simulated touch input.
+
+The entry point is [game.gd](scripts/game.gd). [folds.gd](scripts/folds.gd) defines the shapes, [progress.gd](scripts/progress.gd) handles upgrades and saves, and [flight.gd](scripts/flight.gd) controls steering and rewards.
 
 ## Credits
 
-Original game concept and direction developed with the player. Codex assisted with design, programming, tests, procedural geometry, vector artwork, shaders and synthesized effects. The intercom uses AI-generated speech from OpenAI Sound with additional filtering and delay.
-
-Anton and IBM Plex Mono are distributed under the SIL Open Font License. See the [Anton license](fonts/anton-OFL.txt) and [IBM Plex license](fonts/ibmplexmono-OFL.txt). Built with [Godot](https://godotengine.org/license/).
+Made with [Godot](https://godotengine.org/license/). The scenery and planes use original vector artwork and the sound effects are synthesized in GDScript. [Lilita One](fonts/LilitaOne-OFL.txt) and [Nunito](fonts/Nunito-OFL.txt) are distributed under the SIL Open Font License. Nunito is bundled as a static weight from the variable font.
