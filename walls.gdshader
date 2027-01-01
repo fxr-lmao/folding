@@ -6,14 +6,16 @@ uniform vec3 alarm;
 uniform vec3 subject;
 uniform float warning;
 uniform float outage;
+uniform float breaker;
 uniform float menu;
+uniform float room_z;
 uniform float finish;
 uniform float lane;
 varying vec3 p;
 varying vec3 local;
 varying vec3 n;
 void vertex(){
- p=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+ p=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz-vec3(0.,0.,room_z);
  local=VERTEX;
  n=abs((MODEL_MATRIX*vec4(NORMAL,0.)).xyz);
 }
@@ -22,7 +24,7 @@ void fragment(){
  vec3 grain=texture(tex,st*.41).rgb;
  float grit=texture(tex,st*.09).g;
  vec3 col=COLOR.rgb*(.58+.42*grit+.44*grain.g+.18*(grain.r-.5));
- float dist=length(CAMERA_POSITION_WORLD-p);
+ float dist=length(CAMERA_POSITION_WORLD-vec3(0.,0.,room_z)-p);
  float dy=abs(mod(p.z+1.0,6.)-3.);
  float x=abs(p.x);
  float pool=exp(-.086*x*x-.29*dy*dy);
@@ -40,7 +42,7 @@ void fragment(){
   rgb+=tint*damp*(.46*pool+.13*exp(-.8*x));
   rgb*=(1.-smoothstep(3.2,4.65,x))*.75+.25;
   rgb*=shad;
-  rgb+=vec3(.9,.08,.04)*step(0.,warning-.05)*step(0.,1.32-abs(p.x-lane))*(.55+.4*grain.b);
+  rgb+=vec3(.78,.028,.012)*step(0.,warning-.05)*step(0.,1.16-abs(p.x-lane))*(.32+.3*grain.b+.32*step(1.09,abs(p.x-lane)));
  }
  if (menu>.5) {
   vec2 d=p.xy-vec2(2.35,3.55);
@@ -58,7 +60,7 @@ void fragment(){
   }
   fog=vec3(.038,.04,.047);
  }
- if (UV.x>.5) {rgb=COLOR.rgb; if (UV.x>1.5) rgb=mix(rgb,alarm,warning);}
+ if (UV.x>.5) {rgb=COLOR.rgb; if (UV.x>1.5) rgb=mix(rgb,alarm,warning)*(1.-breaker*.99);}
  if (UV.y>.5) rgb*=.24;
  rgb=mix(rgb,fog,1.-exp(-.0014*dist*dist));
  ALBEDO=mix(rgb*(1.-outage),COLOR.rgb*(.84+.13*grain.g),finish);

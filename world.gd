@@ -31,8 +31,17 @@ var motes = []
 
 var haze: Sprite3D
 
-var intro = false
 var slot = 0.0
+const LENGTH = 20.0
+var aperture = 0.0
+var final_view: Transform3D
+var threshold_sign
+var panels = []
+var ceiling_glow = []
+var wall_glow = []
+var glint
+var band
+var pending = []
 
 
 func _init():
@@ -119,7 +128,6 @@ func wire(b, a, d, sag, w, col):
 
 
 func title():
-	intro = true
 	rng.seed = 74
 	mat.set_shader_parameter("menu", 1.0)
 	var b = Geometry.new()
@@ -178,9 +186,9 @@ func title():
 func architecture(b, side, host):
 	var tint = TRIM[wing]
 	var x = side * 4.5
-	b.box(Vector3(x, 2.45, -8), Vector3(.2, 5.2, 26), STEEL)
-	for i in range(12):
-		var z = 2 - 2 * i
+	b.box(Vector3(x, 2.45, -10), Vector3(.2, 5.2, 20), STEEL)
+	for i in range(10):
+		var z = -1 - 2 * i
 		b.box(Vector3(x - side * .13, 2.4, z), Vector3(.08, 4.9, 1.973), GREY)
 		b.box(Vector3(x - side * .19, .69, z), Vector3(.05, 1.38, 1.975), tint)
 		b.box(Vector3(x - side * .24, 1.5, z), Vector3(.075, .1, 1.975), DARK)
@@ -192,7 +200,7 @@ func architecture(b, side, host):
 			b.box(Vector3(x - side * .32, 2.45, z), Vector3(.53, 5, .36), DARK)
 			b.box(Vector3(x - side * .6, 2.45, z), Vector3(.07, 5, .29), tint)
 			b.box(Vector3(x - side * .65, 1.28, z), Vector3(.08, 1.18, .069), WASH[wing], 2)
-			glow(host, Vector3(x - side * .82, 1.38, z + .16), 1.2, WASH[wing] * .22, 2.3)
+			wall_glow.append(glow(host, Vector3(x - side * .82, 1.38, z + .16), 1.2, WASH[wing] * .22, 2.3))
 		elif wing == 0 or wing == 3:
 			b.box(Vector3(x - side * .24, 2.68, z), Vector3(.08, 1.55, 1.88), DARK)
 			for j in 6:
@@ -201,8 +209,8 @@ func architecture(b, side, host):
 			for j in 4:
 				b.box(Vector3(x - side * .38, 2 + j * .48, z), Vector3(.42, .4, 2), tint if j == 1 else DARK)
 	for i in 3:
-		b.box(Vector3(side * (3.75 - i * .32), 4.44, -8), Vector3(.25, .3, 26), tint if i == 1 else DARK)
-	b.box(Vector3(x - side * .28, .13, -8), Vector3(.3, .26, 26), DARK)
+		b.box(Vector3(side * (3.75 - i * .32), 4.44, -10), Vector3(.25, .3, 20), tint if i == 1 else DARK)
+	b.box(Vector3(x - side * .28, .13, -10), Vector3(.3, .26, 20), DARK)
 	for z in [-4, -10, -16]:
 		wire(
 			b,
@@ -216,7 +224,44 @@ func architecture(b, side, host):
 		b.box(Vector3(side * .8, 4.59, z), Vector3(1.59, .088, .28), WASH[wing], 2)
 
 
-func construct(index, kind, exit, side, seed_id):
+# Build the next room in small batches while the current room is traversed.
+func prepare(index, kind, exit, side, seed_id):
+	position.z = -LENGTH * index
+	mat.set_shader_parameter("room_z", position.z)
+	mat.set_shader_parameter("subject", Vector3(0., 0., 8.))
+	pending = [
+		structure.bind(index, kind, exit, side, seed_id),
+		flank.bind(-1),
+		flank.bind(1),
+		floor_and_exit.bind(index, kind, side),
+		furniture.bind(kind, side),
+		threats
+	]
+	hide()
+
+
+func build_next():
+	if not pending.is_empty():
+		pending.pop_front().call()
+
+
+func complete_build():
+	while not pending.is_empty():
+		build_next()
+	show()
+
+
+func flank(side):
+	var geo = Geometry.new()
+	var host = left if side < 0 else right
+	architecture(geo, side, host)
+	geo.make(host, mat)
+
+
+var floor_batch
+
+
+func structure(index, kind, exit, side, seed_id):
 	rng.seed = seed_id
 	wing = index / 5 % 4
 	obstacle = kind
@@ -224,30 +269,32 @@ func construct(index, kind, exit, side, seed_id):
 	slot = side * 1.46 if index > 2 else 0.
 	var tint = WASH[wing]
 	mat.set_shader_parameter("wash", Vector3(tint.r, tint.g, tint.b))
-	var b = Geometry.new()
-	var back = Geometry.new()
-	var lgeo = Geometry.new()
-	var rgeo = Geometry.new()
+
 	left = Node3D.new()
 	right = Node3D.new()
 	hinge = Node3D.new()
 	for part in [left, right, hinge]:
 		add_child(part)
-	architecture(lgeo, -1, left)
-	architecture(rgeo, 1, right)
+
+
+func floor_and_exit(index, kind, side):
+	var tint = WASH[wing]
+	var b = Geometry.new()
+	floor_batch = b
+	var back = Geometry.new()
 	for z in [-4, -10, -16]:
-		glow(self, Vector3(0, 4.36, z + .08), 6, tint * .37, .33)
-	for j in range(-10, 3):
+		ceiling_glow.append(glow(self, Vector3(0, 4.36, z + .08), 6, tint * .37, .33))
+	for j in range(-10, 0):
 		var z = 2 * j + 1
 		if kind == 4 and z >= -13 and z <= -9:
 			continue
-		b.box(Vector3(0, -.17, z), Vector3(9, .34, 1.989), Color("797f80"))
+		b.box(Vector3(0, -.17, z), Vector3(9, .34, 2.0), Color("797f80"))
 		for x in [-3, -1, 1, 3]:
 			b.box(Vector3(x, .002, z), Vector3(.014, .003, 2), DARK)
 		for k in [-1, 1]:
 			b.box(Vector3(k * 3.55, .004, z), Vector3(.085, .008, 1.96), WHITE)
 			b.box(Vector3(k * 3.77, .005, z), Vector3(.14, .009, .3), tint, 2)
-	b.box(Vector3(0, 5.03, -8), Vector3(9, .15, 26), DARK)
+	b.box(Vector3(0, 5.03, -10), Vector3(9, .15, 20), DARK)
 	for j in range(3):
 		var z = -2.1 - j * 6.5
 		if kind == 4 and j == 1:
@@ -255,24 +302,36 @@ func construct(index, kind, exit, side, seed_id):
 		for k in [-1, 1]:
 			b.rod(Vector3(k * .42, .01, z + .24), Vector3(0, .01, z), .048, WHITE)
 	if kind != 4:
-		sheets(b, 12 + wing * 8, -18, 1)
+		sheets(b, 12 + wing * 8, -18, -.35)
 	else:
-		sheets(b, 12, -6, 0)
-	back.box(Vector3(0, 2.48, -20.17), Vector3(9, 5, .34), GREY)
-	back.box(Vector3(0, .77, -19.97), Vector3(9, 1.54, .07), TRIM[wing])
-	for x in range(-4, 5):
-		back.box(Vector3(x, 2.5, -19.925), Vector3(.01, 5, .01), DARK)
-	back.box(Vector3(exit_x, 1.67, -19.82), Vector3(3.02, 3.4, .25), DARK)
+		sheets(b, 12, -6, -.35)
+	# Cut an actual opening. Side panels and header retract behind the player
+	# to clear the same over-the-shoulder camera through every doorway.
 	for k in [-1, 1]:
+		var panel = Geometry.new()
+		var inner = exit_x + 1.33 * k
+		var width = 4.51 - k * inner
+		var center = inner + k * width * .5
+		panel.box(Vector3(center, 2.47, -19.88), Vector3(width, 5., .24), GREY)
+		panel.box(Vector3(center, .79, -19.744), Vector3(width, 1.58, .039), TRIM[wing])
+		for j in int(width):
+			panel.box(Vector3(inner + k * (j + .64), 2.48, -19.716), Vector3(.018, 4.95, .01), DARK)
+		panel.box(Vector3(inner, 1.74, -19.75), Vector3(.19, 3.48, .48), DARK)
+		panel.box(Vector3(inner, 1.7, -19.49), Vector3(.058, 3.4, .055), SAFE, 1)
+		panels.append(panel.make(hinge, mat))
 		var leaf = Geometry.new()
-		leaf.box(Vector3(exit_x + k * .615, 1.52, -19.62), Vector3(1.19, 3.08, .18), TRIM[wing])
+		leaf.box(Vector3(exit_x + k * .63, 1.7, -19.9), Vector3(1.27, 3.4, .135), TRIM[wing])
+		leaf.box(Vector3(exit_x + k * .04, 1.7, -19.818), Vector3(.063, 3.4, .017), DARK)
+		leaf.box(Vector3(exit_x + k * .63, .18, -19.804), Vector3(1.23, .18, .02), DARK)
 		leaves.append(leaf.make(hinge, mat))
-		back.box(Vector3(exit_x + k * 1.37, 1.7, -19.63), Vector3(.048, 3.3, .06), SAFE, 1)
-	back.box(Vector3(exit_x, 3.35, -19.62), Vector3(2.8, .08, .06), SAFE, 1)
-	letters(hinge, "%02d" % (index + 1), Vector3(exit_x, 1.87, -19.49), WHITE, 1.12)
-	letters(hinge, "E X I T", Vector3(exit_x, 3.85, -19.87), SAFE, .44, 0, true)
-	letters(hinge, "D.D.C.   /   SECTOR  %02d" % (wing + 1), Vector3(exit_x, .65, -19.5), WHITE, .14, 0, true)
-	glow(hinge, Vector3(exit_x, 3.33, -19.51), 4.3, Color(.14, .46, .29), .32)
+	back.box(Vector3(exit_x, 4.17, -19.86), Vector3(2.83, 1.63, .26), GREY)
+	back.box(Vector3(exit_x, 3.40, -19.68), Vector3(2.87, .22, .37), DARK)
+	back.box(Vector3(exit_x, 3.35, -19.47), Vector3(2.74, .068, .06), SAFE, 1)
+	threshold_sign = letters(hinge, "%02d" % (index + 1), Vector3(exit_x, 1.84, -19.65), WHITE, 1.10)
+	letters(hinge, "E X I T", Vector3(exit_x, 3.83, -19.62), SAFE, .44, 0, true)
+	glow(hinge, Vector3(exit_x, 3.33, -19.4), 4.3, Color(.14, .46, .29), .32)
+	b.box(Vector3(exit_x, .008, -19.7), Vector3(2.46, .016, .58), DARK)
+	b.box(Vector3(exit_x, .018, -19.44), Vector3(2.45, .012, .045), SAFE, 1)
 	for k in [-1, 1]:
 		var host = left if k == -1 else right
 		letters(
@@ -293,9 +352,12 @@ func construct(index, kind, exit, side, seed_id):
 				add_child(witness)
 				witness.position = Vector3(3.81 * k, .03, rng.randf_range(-14, -6))
 				watchers.append(witness)
-	lgeo.make(left, mat)
-	rgeo.make(right, mat)
 	back.make(hinge, mat)
+
+
+func furniture(kind, side):
+	var b = floor_batch
+	floor_batch = null
 	if kind == 1 or kind == 5:
 		var count = 2 if kind == 1 else 3
 		for i in count:
@@ -330,7 +392,12 @@ func construct(index, kind, exit, side, seed_id):
 			g.box(Vector3(slot, 1.98, -10), Vector3(2.86, 3.01, .6), STEEL)
 			g.box(Vector3(slot, .48, -9.65), Vector3(2.86, .09, .05), GOLD, 1)
 		g.box(Vector3(slot, 2.64, -9.58), Vector3(2.4, .91, .12), DARK)
-		letters(gate, "EDGE" if kind == 2 else "FOLD", Vector3(slot, 2.64, -9.49), GOLD, .55)
+		# Pictograms indicate clearance without naming a defensive move.
+		for k in [-1, 1]:
+			if kind == 2:
+				g.box(Vector3(slot + .108 * k, 2.64, -9.48), Vector3(.046, .55, .025), GOLD, 1)
+			else:
+				g.box(Vector3(slot, 2.64 + .1 * k, -9.48), Vector3(.76, .046, .025), GOLD, 1)
 		g.make(gate, mat)
 	elif kind == 4:
 		pad = Vector3(side * 2.75, .04, -5.6)
@@ -347,12 +414,15 @@ func construct(index, kind, exit, side, seed_id):
 			g.box(Vector3(0, i * .5, .004), Vector3(3.96, .02, .01), STEEL)
 		for k in [-1, 1]:
 			g.box(Vector3(k * 1.91, 3, .02), Vector3(.073, 6, .025), GOLD, 1)
-		bridge_caption = letters(bridge, "FOLD HERE", Vector3(0, 2.2, .017), GOLD, .54)
-		letters(bridge, "USE THE GOLD PLATE", Vector3(0, 1.55, .019), WHITE, .23, 0, true)
+		bridge_caption = letters(bridge, "BRIDGE", Vector3(0, 2.2, .017), GOLD, .54)
+		bridge_status = letters(bridge, "01   /   OFFLINE", Vector3(0, 1.55, .019), WHITE, .23, 0, true)
 		g.make(bridge, mat)
 	static_mesh = b.make(self, mat)
 	collectible = sprite(self, preload("res://art/crane.svg"), Vector3(-side * 2.81, 1.0, -16.6), .83)
 	glow(collectible, Vector3.BACK * .03, 2.35, Color(.43, .23, .035))
+
+
+func threats():
 	eye = sprite(self, preload("res://art/eye.svg"), Vector3.ZERO, 3.24)
 	glow(eye, Vector3.FORWARD * .03, 7, Color(.69, .048, .017), .69)
 	eye.hide()
@@ -369,13 +439,27 @@ func construct(index, kind, exit, side, seed_id):
 	ghost.haunted = true
 	add_child(ghost)
 	ghost.hide()
+	# A narrow reflection at the sensor, independent of the attack sprite.
+	glint = sprite(self, preload("res://art/eye.svg"), Vector3.ZERO, .88)
+	glint.hide()
+	glow(glint, Vector3.BACK * .01, 3.8, Color(.76, .02, .008), .34)
+	band = glow(self, Vector3.ZERO, 5.2, Color(.34, .009, .005), .05)
+	band.hide()
 	glow(ghost, Vector3(0, .87, -.18), 3.7, Color(.66, .018, .006))
 
 
 var static_mesh
 
 
-func final_scene(rescued = false):
+func light_exit():
+	var paper = Geometry.new()
+	paper.box(Vector3(exit_x, 1.72, -20.63), Vector3(4., 4., .075), WHITE, 1)
+	paper.make(self, mat)
+	glow(self, Vector3(exit_x, 1.9, -19.63), 6.8, Color(.64, .55, .42), 1.15)
+
+
+func final_scene(rescued, cam):
+	final_view = cam.transform
 	for n in get_children():
 		if n not in [left, right, hinge]:
 			n.hide()
@@ -416,9 +500,9 @@ func ending(t, cam, hero, steady):
 		part.basis = Basis(axis, a if part == left else -a)
 		part.position = pivot - part.basis * pivot
 	hero.rotation.x = 1.52 * f
-	var u = 1. if steady else smoothstep(0., 4.3, t)
-	cam.position = Vector3(0, 3.24, -14.5).lerp(Vector3(0, 21, -12.7), u)
-	cam.look_at(Vector3(0, .5, -19.).lerp(Vector3(0, 0, -13.1), u))
+	var u = smoothstep(0., 3.6 if steady else 4.3, t)
+	var end_view = Transform3D(Basis.looking_at(Vector3(0, -21, -.4)), position + Vector3(0, 21, -12.7))
+	cam.transform = final_view.interpolate_with(end_view, u)
 
 
 var flock = []
@@ -431,6 +515,7 @@ var stain: Node3D
 var watchers = []
 var impostor: Node3D
 var bridge_caption: Node3D
+var bridge_status: Node3D
 var jaw_gap = 2.0
 var direction = 1
 
@@ -518,8 +603,8 @@ func variations(b, back, index, kind, side):
 				jaw_left = jaw
 			jaw.position.x = k * jaw_gap
 			b.box(Vector3(.23 * k, .018, -10), Vector3(.038, .024, 8.7), GOLD, 1)
-		letters(self, "EDGE", Vector3(0, 3.58, -10.), GOLD, .7)
-		letters(self, "STAY ON THE SEAM", Vector3(0, 2.94, -10.), WHITE, .21, 0, true)
+		letters(self, "II", Vector3(0, 3.58, -10.), GOLD, .7)
+		letters(self, "COMPACTOR", Vector3(0, 2.94, -10.), WHITE, .21, 0, true)
 
 
 func motion(t, dt, p):
@@ -531,7 +616,7 @@ func motion(t, dt, p):
 		jaw_left.position.x = -jaw_gap
 		jaw_right.position.x = jaw_gap
 	for n in watchers:
-		n.visible = absf(p.z - n.position.z) > 3.1
+		n.visible = p.z > n.position.z - 5.0
 		n.rotation.y = atan2(p.x - n.position.x, p.z - n.position.z)
 
 
@@ -548,9 +633,86 @@ func ink():
 	stain.position.z = 1.
 
 
-func slide(t):
+func open_door(dt):
+	aperture = minf(1., aperture + dt * 2.5)
 	for i in 2:
-		leaves[i].position.x = (-1 if i == 0 else 1) * smoothstep(0., .34, t) * 1.2
-	for n in hinge.get_children():
-		if n is Label3D and n.position.y < 3.:
-			n.hide()
+		leaves[i].position.x = (-1 if i == 0 else 1) * smoothstep(0., 1., aperture) * 1.36
+	threshold_sign.position.y = 1.84 + smoothstep(0., .58, aperture) * 1.23
+	threshold_sign.scale = Vector3.ONE * (1. - smoothstep(0., .58, aperture) * .65)
+
+
+func clear_frame(distance):
+	# Only move scenery already behind the player.
+	var f = smoothstep(.04, 2.65, distance)
+	for i in 2:
+		panels[i].position.x = (-1 if i == 0 else 1) * f * 7.
+		leaves[i].position.x = (-1 if i == 0 else 1) * (1.36 + f * 7.)
+	hinge.position.y = 2. * f
+	if distance > 3.:
+		hinge.hide()
+	if distance > 5.5:
+		hide()
+
+
+func entrance():
+	# Only the first room of a fresh attempt needs floor behind the camera.
+	var geo = Geometry.new()
+	geo.box(Vector3(0, -.17, 3.), Vector3(9, .34, 6.), STEEL)
+	for k in [-1, 1]:
+		geo.box(Vector3(k * 4.46, 2.45, 3.), Vector3(.24, 5., 6.), DARK)
+	geo.make(self, mat)
+
+
+func lighting(color, intensity, dip = 0.):
+	mat.set_shader_parameter("alarm", color)
+	mat.set_shader_parameter("warning", intensity)
+	mat.set_shader_parameter("outage", dip)
+	for n in ceiling_glow:
+		n.visible = dip < .18
+	for n in wall_glow:
+		n.visible = dip < .18
+
+
+func tell(kind, u, x, p, steady):
+	match kind:
+		1:
+			# The sensor opens above the player and tracks laterally.
+			glint.visible = u < .78
+			glint.position = Vector3(p.x * .68, 2.5, p.z - 3.35)
+			glint.scale.y = .85 if steady else .08 + .93 * smoothstep(0., .34, u)
+			band.visible = glint.visible
+			band.position = glint.position + Vector3.BACK * .035
+			lighting(Vector3(1., .09, .04), .15 + .23 * u)
+		2:
+			# Two spaced dips in the fixtures, without a full-screen flash.
+			var cut = (
+				.32
+				if steady
+				else maxf(
+					1. - smoothstep(.048, .115, absf(u - .11)), 1. - smoothstep(.052, .13, absf(u - .60))
+				)
+			)
+			lighting(Vector3(1., .56, .13), .3, .38 * cut)
+			mat.set_shader_parameter("breaker", .94 if steady else cut)
+		3:
+			mat.set_shader_parameter("lane", x)
+			lighting(Vector3(.69, .13, .21), .24, .085)
+
+
+func clear_tell():
+	glint.hide()
+	band.hide()
+	mat.set_shader_parameter("lane", 40.)
+	mat.set_shader_parameter("breaker", 0.)
+
+
+func cool(f):
+	mat.set_shader_parameter("warning", f * .2)
+	mat.set_shader_parameter("outage", f * .1)
+	for n in wall_glow + ceiling_glow:
+		n.visible = true
+
+
+func flood(distance, steady):
+	var level = clampf(1. - distance / 6., .08, 1.)
+	lighting(Vector3(.58, .17, .84), .26 + .43 * level, .12 if steady else .18 * level)

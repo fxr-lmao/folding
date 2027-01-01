@@ -51,8 +51,8 @@ func _ready():
 
 func animate(dt, pose, speed, x):
 	t += dt
-	flat = move_toward(flat, float(pose == 2), dt * 4.4)
-	edge = move_toward(edge, float(pose == 1), dt * 4.8)
+	flat = move_toward(flat, float(pose == 2), dt * 7.25)
+	edge = move_toward(edge, float(pose == 1), dt * 7.5)
 	pace += dt * speed * 2.9
 	lean = lerpf(lean, x, 1 - exp(-10 * dt))
 	var walk = minf(speed / 3, 1) * (1 - flat)

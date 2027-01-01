@@ -5,8 +5,17 @@ const Paper = preload("res://paper.gd")
 const GameHud = preload("res://hud.gd")
 const WINGS = ["INTAKE", "THE PRESS", "ARCHIVES", "RESTORATION"]
 const DANGERS = ["", "THE EYE", "THE PRESS", "CARBON"]
-const DEFENSE = ["", "Turn edge-on", "Fold flat", "Leave the red lane"]
-const ACCENT = [Color.WHITE, Color("ff4232"), Color("ffbf46"), Color("ff5779")]
+const NOTES = {
+	"THE EYE":
+	["A red pupil opened above the corridor.", "Paper has no profile. What if it saw only your edge?"],
+	"THE PRESS":
+	["The lights blinked twice before the teeth arrived.", "A sheet folded flat could fit beneath them."],
+	"CARBON":
+	["A second set of footsteps. A red mark underfoot.", "Your copy keeps the line you were standing on."],
+	"INK FLOOD": ["The ink came from behind you.", "Your legs are faster when the paper is upright."],
+}
+const SPEED = [6.1, 3.65, 4.1]
+const DOOR_LINE = -World.LENGTH
 const CHAPTERS = [
 	"Welcome back, specimen seven. Please remain flat.",
 	"The press will print a replacement if you fail.",
@@ -14,6 +23,19 @@ const CHAPTERS = [
 	"One of you gets to leave. The other gets a number."
 ]
 var room
+var previous_room
+var next_room
+var discovered = {}
+var attack
+var follow_up = 0
+var beat = 0
+var flight_speed = 0.
+var flying = false
+var impact = false
+var fadeout = 0.
+var rush_time = 0.
+var recovery = 0.
+var opening = false
 var camera = Camera3D.new()
 var player = Paper.new()
 var panel = GameHud.new()
@@ -37,7 +59,7 @@ var elapsed = 0.
 var clock = 0.
 var in_room = 0.
 var steps = 0.
-var drift = 0.
+
 var timer = 0.
 var film = 0.
 var note = ""
@@ -56,7 +78,7 @@ var finger = -1
 var center = Vector2.ZERO
 var muted = false
 var steady = false
-var hints = true
+var scares = true
 var run_id = 0
 
 var testing = false
@@ -91,7 +113,8 @@ func _ready():
 	full_clear = settings.get_value("flat", "full_clear", false)
 	steady = settings.get_value("flat", "steady", false)
 	muted = settings.get_value("flat", "muted", false)
-	hints = settings.get_value("flat", "hints", true)
+	scares = settings.get_value("flat", "scares", true)
+	discovered = settings.get_value("flat", "discovered", {})
 	for key in ["air", "eye", "press", "carbon", "step", "click", "find", "seal", "fail", "crease"]:
 		clips[key] = load("res://sound/" + key + ".wav")
 	ambience.stream = clips.air
@@ -116,7 +139,8 @@ func save():
 		"full_clear",
 		"steady",
 		"muted",
-		"hints"
+		"scares",
+		"discovered"
 	]:
 		settings.set_value("flat", key, get(key))
 	settings.save("user://file.cfg")
@@ -150,16 +174,42 @@ func fx(key, db = -10.0, pitch = 1.0):
 	p.play()
 
 
-func replace_world(keep_input = false):
-	if room:
-		remove_child(room)
-		room.queue_free()
+func retire(node):
+	if is_instance_valid(node):
+		remove_child(node)
+		node.queue_free()
+
+
+func reset_events():
 	chase = false
+	remaining = 0.
 	wrong_door = 0.
-	drift = 0.
+	note_time = 0.
+	in_room = 0.
+	timer = 0.
+	lane = 40.
+	opened = false
+	opening = false
+	flying = false
+	impact = false
+	fadeout = 0.
+	attack = null
+	recovery = 0.
+	beat = 0
+	follow_up = 0
 	failure = ""
+	alarm.stop()
+
+
+# Only a fresh start, death retry or return to title resets the actor.
+func replace_world():
+	for section in [previous_room, room, next_room]:
+		retire(section)
+	previous_room = null
+	next_room = null
 	room = World.new()
 	add_child(room)
+	reset_events()
 	player.scale = Vector3.ONE
 	player.rotation = Vector3.ZERO
 	player.flat = 0.
@@ -167,15 +217,8 @@ func replace_world(keep_input = false):
 	player.pace = 0.
 	player.lean = 0.
 	pose = 0
-	remaining = 0.
-	note_time = 0.
-	in_room = 0.
-	timer = 0.
-	lane = 40.
 	overlay = ""
-	alarm.stop()
-	if not keep_input:
-		release_stick()
+	release_stick()
 
 
 func home():
@@ -214,7 +257,7 @@ func start(seed_id = 0, night_run = false, resume = false):
 				kind = 7
 		elif i in [7, 9, 11, 12, 13, 14, 15, 17, 18]:
 			danger = random.randi_range(0, 2 if i < 10 else 3)
-			if i in [9, 14, 18] and not danger:
+			if i in [9, 12, 14, 17, 18] and not danger:
 				danger = 1
 		var side = 1 if random.randf() < .5 else -1
 		var out = 0. if i == 0 else random.randi_range(-1, 1) * 2.48
@@ -249,9 +292,35 @@ func start(seed_id = 0, night_run = false, resume = false):
 	enter()
 
 
+func prepare_section(section, number):
+	var spec = plan[number]
+	section.prepare(number, spec[0], spec[3], spec[2], spec[5])
+
+
 func enter():
-	replace_world(state == "cross")
+	replace_world()
 	state = "walk"
+	prepare_section(room, stage)
+	room.complete_build()
+	room.entrance()
+	player.position = room.position
+	camera.fov = 58
+	film = 1.
+	camera.position = room.position + Vector3(0, 3.24, 4.32)
+	camera.look_at(room.position + Vector3(0, 1.02, -2.08))
+	activate()
+
+
+func local_player():
+	return player.position - room.position
+
+
+func activate():
+	reset_events()
+	if stage + 1 < complete:
+		next_room = World.new()
+		add_child(next_room)
+		prepare_section(next_room, stage + 1)
 	if stage % 5 == 0:
 		saved_cranes = cranes
 		saved_time = elapsed
@@ -262,14 +331,18 @@ func enter():
 			save()
 	var spec = plan[stage]
 	threat = spec[1]
+	# Trigger early enough that the player can still change shape before
+	# reaching a slot or moving wall. Clear halls allow later ambushes.
 	trigger = -spec[4]
-	opened = false
-	room.construct(stage, spec[0], spec[3], spec[2], spec[5])
-	player.position = Vector3.ZERO
-	camera.fov = 58
-	film = 1.
-	camera.position = Vector3(0, 3.24, 4.32)
-	camera.look_at(Vector3(0, 1.02, -2.08))
+	if room.obstacle in [1, 2, 3, 4, 5, 6, 7, 9]:
+		trigger = maxf(trigger, -2.25 if room.obstacle in [6, 9] or threat == 3 else -3.0)
+	if room.obstacle == 0 and threat in [1, 2]:
+		trigger = maxf(trigger, -9.)
+	# The second rush is seeded. Leave a clear stretch past any pose locks.
+	if stage >= 7 and threat in [1, 2, 3] and room.obstacle in [0, 1, 2, 3, 7, 8]:
+		if (spec[5] % 10 < (5 if night else 4)) or stage == 19:
+			follow_up = 1 + ((spec[5] >> 5) % 2)
+			trigger = maxf(trigger, -4.)
 	if night:
 		if stage == 0:
 			message("Welcome to the night shift.", 2.6)
@@ -280,10 +353,51 @@ func enter():
 	elif stage == 19:
 		message("An extra dimension has been detected.", 3.2)
 		announce(4)
-	elif stage == 1:
-		message("Tap EDGE and slide through the slit.", 3.1)
-	elif stage == 2:
-		message("Tap FOLD to slip under the shutter.", 3.1)
+
+
+func through_door():
+	if night:
+		time_left = minf(60., time_left + 7.)
+	if next_room == null:
+		state = "unfold"
+		timer = 0.
+		alarm.stop()
+		release_stick()
+		if previous_room:
+			previous_room.hide()
+		room.final_scene(cranes == 20 and not night, camera)
+		announce(7)
+		return
+	# Advance only the active room pointer. The camera, character and input
+	# keep their world transforms, pose and velocity, including overshoot.
+	retire(previous_room)
+	previous_room = room
+	room = next_room
+	next_room = null
+	stage += 1
+	activate()
+
+
+func stream_rooms(dt, p):
+	if previous_room:
+		previous_room.clear_frame(-p.z)
+		if p.z < -5.6:
+			retire(previous_room)
+			previous_room = null
+	if next_room and not opening:
+		if remaining <= 0:
+			next_room.build_next()
+	if not opening and p.z < -15.25 and absf(p.x - room.exit_x) < 1.82 and remaining <= 0.:
+		opening = true
+		if next_room:
+			next_room.complete_build()
+		else:
+			room.light_exit()
+		fx("seal", -12)
+	if opening:
+		room.open_door(dt)
+	if p.z <= DOOR_LINE:
+		through_door()
 
 
 func message(s, sec):
@@ -293,8 +407,8 @@ func message(s, sec):
 
 func lock_pose():
 	return (
-		(room.gate != null and absf(player.position.z + 10.) < .89)
-		or (room.jaw_left != null and absf(player.position.z + 10.) < 3.28)
+		(room.gate != null and absf(local_player().z + 10.) < .89)
+		or (room.jaw_left != null and absf(local_player().z + 10.) < 3.28)
 	)
 
 
@@ -302,16 +416,16 @@ func action(which):
 	if state != "walk" or overlay != "":
 		return
 	if lock_pose():
-		message("Clear the gate before changing shape.", 1.)
+		fx("click", -21, .7)
 		return
 	pose = 0 if pose == which else which
 	fx("crease", -12, 1.14 if pose == 0 else .92)
 
 
 func can_move(p):
-	if absf(p.x) > 3.78 or p.y > 0.01 or p.y < -19.16:
+	if absf(p.x) > 3.78 or p.y > 0.001:
 		return false
-	if remaining > 0 and p.y < minf(trigger - .75, -4.25):
+	if p.y < -19.07 and (room.aperture < .92 or absf(p.x - room.exit_x) > .93):
 		return false
 	for rect in room.walls:
 		if rect.has_point(p):
@@ -335,8 +449,8 @@ func move_player(dt):
 		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
 	)
 	var move = (stick + keys).limit_length()
-	var stride = move * dt * [4.8, 3.1, 3.52][pose]
-	var p = Vector2(player.position.x, player.position.z)
+	var stride = move * dt * SPEED[pose]
+	var p = Vector2(player.position.x, local_player().z)
 	var old = p
 	if room.obstacle == 7:
 		for i in 3:
@@ -344,7 +458,7 @@ func move_player(dt):
 				stride.x += (
 					room.direction * (1 if i % 2 == 0 else -1) * dt * 2.12 * (.18 if pose == 2 else 1.)
 				)
-	room.motion(in_room, dt, player.position)
+	room.motion(in_room, dt, local_player())
 	if room.jaw_left and absf(p.y + 10.) < 5.3 and absf(p.x) < 1.28 and pose == 1 and absf(move.x) < .7:
 		stride.x = clampf(-p.x, -dt * 4., dt * 4.)
 	if room.impostor:
@@ -356,8 +470,7 @@ func move_player(dt):
 					wrong_door = 1.5
 					room.impostor.position = Vector3(x, 1.93, -19.3)
 					fx("fail", -15, 1.7)
-					message("Wrong door. Match the number on your file.", 2.2)
-					p.y = -16.7
+					message("File number mismatch.", 1.4)
 					break
 	# Magnetic alignment eases touch input near narrow doorways.
 	if move.y < -.2:
@@ -374,19 +487,19 @@ func move_player(dt):
 	for shift in [Vector2(stride.x, 0), Vector2(0, stride.y)]:
 		if can_move(p + shift):
 			p += shift
-	player.position = Vector3(p.x, 0, p.y)
+	player.position = room.position + Vector3(p.x, 0, p.y)
 	var actual = (p - old) / maxf(dt, .001)
-	player.animate(dt, pose, actual.length(), actual.x / 4.8)
+	player.animate(dt, pose, actual.length(), actual.x / SPEED[0])
 	steps += p.distance_to(old)
 	if steps > 1.06:
 		steps = 0.
 		fx("step", -20 if not pose else -27, randf_range(.86, 1.12) if pose != 2 else 1.7)
 	if room.gate:
 		room.gate.visible = p.y > -10.12
-	if room.bridge and not opened and player.position.distance_to(room.pad) < 1.09:
+	if room.bridge and not opened and local_player().distance_to(room.pad) < 1.09:
 		opened = true
 		fx("seal")
-		message("Bridge folded. Cross down the center.", 2.)
+		room.bridge_status.hide()
 	if room.bridge and opened:
 		room.bridge_caption.text = "CROSS"
 		room.bridge.rotation.x = move_toward(room.bridge.rotation.x, -PI / 2, dt * 1.85)
@@ -405,33 +518,28 @@ func move_player(dt):
 		chase = true
 		ink_z = .85
 		room.ink()
+		alarm.pitch_scale = .66
 		alarm.stream = clips.carbon
 		if not testing:
 			alarm.play()
 	if chase:
 		if not testing and not alarm.playing:
 			alarm.play()
-		ink_z -= dt * (3.08 + minf(1.15, stage * .014) if night else 2.55)
+		ink_z -= dt * (4.82 + minf(.75, stage * .011) if night else 4.32)
 		room.stain.position.z = ink_z
 		if ink_z < p.y + .10:
 			lose("INK FLOOD")
 			return
-	if threat and remaining <= 0 and p.y < trigger:
-		begin_scan()
-	if remaining > 0:
+	if remaining > 0 or flying or fadeout > 0:
 		scan(dt)
-	if state == "walk" and p.y < -18.82 and absf(p.x - room.exit_x) < 1.18 and remaining <= 0:
-		fx("seal", -10)
-		if night:
-			time_left = minf(60., time_left + 7.)
-		chase = false
-		alarm.stop()
-		state = "cross" if stage < complete - 1 else "unfold"
-		timer = 0.
-		if state == "unfold":
-			release_stick()
-			room.final_scene(cranes == 20 and not night)
-			announce(7)
+	elif threat and p.y < trigger:
+		begin_scan()
+	elif follow_up and p.y < -12.55:
+		threat = follow_up
+		follow_up = 0
+		begin_scan()
+	if state == "walk":
+		stream_rooms(dt, local_player())
 
 
 func lore():
@@ -445,47 +553,86 @@ func lore():
 
 
 func begin_scan():
-	duration = (3.15 - minf(1.68, stage * .022)) if night else 3.65 - stage * .083
+	# The tell comes before the flight. Faster late inspections leave enough
+	# time for the fold itself even when the device is running at 30 Hz.
+	var progress = stage / float(complete - 1)
+	beat = 0
+	impact = false
+	duration = lerpf(.76, .58, progress) if night else lerpf(.91, .66, progress)
+	if threat == 3:
+		duration += .21
+	rush_time = .29 if threat == 3 else .245
 	remaining = duration
 	lane = player.position.x if threat == 3 else 40.
-	room.mat.set_shader_parameter("lane", lane)
-	room.eye.visible = threat == 1
-	room.teeth.visible = threat == 2
-	room.ghost.visible = threat == 3
+	attack = [null, room.eye, room.teeth, room.ghost][threat]
+	room.tell(threat, 0., lane, local_player(), steady)
 	alarm.stream = clips[["", "eye", "press", "carbon"][threat]]
+	alarm.pitch_scale = [1., 1.17, 1.28, 1.4][threat]
 	if not testing:
 		alarm.play()
 
 
-func scan(dt):
-	remaining = maxf(0, remaining - dt)
-	var p = player.position
-	var u = 1. - remaining / duration
+func launch():
+	flying = true
+	var p = local_player()
+	# Commit to a line and travel through the player's plane in world space.
+	var depth = clampf(19.7 - absf(p.z), 3., 11.)
+	flight_speed = depth / rush_time
+	attack.position = Vector3(
+		lane if threat == 3 else (p.x if threat == 1 else 0.), [0., 1.55, .47, .02][threat], p.z - depth
+	)
+	attack.show()
+	fx("crease", -8, .52)
 
-	var z = lerpf(-18., p.z, pow(u, 2.5))
-	room.eye.position = Vector3(p.x, 2.18 + .18 * sin(clock * 5), z)
-	room.teeth.position = Vector3(0, .51, z)
-	room.ghost.position = Vector3(lane, 0, z)
+
+func scan(dt):
+	if impact:
+		fadeout = maxf(0., fadeout - dt)
+		room.cool(fadeout / .28)
+		if flying:
+			attack.position.z += flight_speed * dt
+			if attack.position.z > camera.position.z - room.position.z + 1.:
+				attack.hide()
+				flying = false
+		return
+	var old_remaining = remaining
+	remaining = maxf(0., remaining - dt)
+	var progress = 1. - remaining / duration
+	var p = local_player()
+	room.tell(threat, progress, lane, p, steady)
+	if threat == 3 and beat < 3 and progress > beat * .265:
+		fx("step", -14 + beat * 2, .62 + beat * .08)
+		beat += 1
+	elif threat == 2 and beat < 2 and progress > .06 + beat * .49:
+		fx("click", -13, .58)
+		beat += 1
+	if not flying and remaining <= rush_time:
+		launch()
+	if not flying:
+		return
+	attack.position.z += flight_speed * clampf(rush_time + dt - old_remaining, 0., dt)
+	if threat == 1:
+		attack.position.x = p.x
 	if threat == 3:
-		room.ghost.animate(dt, 0, 7., 0.)
-	if remaining == 0:
-		alarm.stop()
-		var survived = (
-			(threat == 1 and player.edge > .91)
-			or (threat == 2 and player.flat > .9)
-			or (threat == 3 and absf(p.x - lane) > 1.32)
-		)
-		if not survived:
-			lose(DANGERS[threat])
-			return
-		room.eye.hide()
-		room.teeth.hide()
-		room.ghost.hide()
-		fx("click", -14)
-		threat = 0
-		lane = 40.
-		room.mat.set_shader_parameter("lane", lane)
-		message("Inspection passed.", 1.14)
+		room.ghost.animate(dt, 0, 9., 0.)
+	if attack.position.z < p.z:
+		remaining = maxf(.0001, remaining)
+		return
+	remaining = 0.
+	alarm.stop()
+	var survived = (
+		(threat == 1 and player.edge > .91)
+		or (threat == 2 and player.flat > .9)
+		or (threat == 3 and absf(p.x - lane) > 1.16)
+	)
+	if not survived:
+		lose(DANGERS[threat])
+		return
+	impact = true
+	fadeout = .28
+	room.clear_tell()
+	fx("step", -11, .62)
+	threat = 0
 
 
 func lose(reason):
@@ -493,8 +640,15 @@ func lose(reason):
 	state = "lost"
 	timer = 0.
 	alarm.stop()
-	fx("fail", -9)
-	announce(6)
+	fx(
+		"fail",
+		-9 if scares else -24,
+		{"THE EYE": 1.14, "THE PRESS": .72, "CARBON": 1.49, "INK FLOOD": .58}.get(reason, 1.)
+	)
+	if reason in NOTES:
+		discovered[reason] = true
+		save()
+	intercom.stop()
 	release_stick()
 	if night and stage > night_best:
 		night_best = stage
@@ -556,53 +710,35 @@ func _process(delta):
 				lose("OUT OF TIME")
 				return
 		move_player(dt)
-	elif state == "cross":
-		film = smoothstep(.06, .39, timer)
-		room.slide(timer)
-		camera.fov = 58. + (0. if steady else film * 7.)
-		if timer >= .4:
-			stage += 1
-			enter()
-			return
 	elif state == "unfold":
 		room.ending(timer, camera, player, steady)
 		if timer > 6.6:
 			finish()
 		return
 	elif state == "lost":
-		if timer < .63 and not steady:
-			var f = smoothstep(0., .56, timer)
-			camera.fov = 58. - f * 19.
-			camera.rotation.z = -.075 * f
-			if threat == 1:
-				room.eye.position.y = lerpf(2.2, 1.15, f)
-			player.scale.y = maxf(.024, 1. - f)
+		if timer >= .78 and not recovery:
+			recovery = 1.
+			announce(6)
 		return
 	elif state == "won":
 		return
+	if state != "walk":
+		return
 	var p = player.position
-	var u = float(remaining > 0)
-	# Dim the fixtures before an inspection, even when hints are disabled.
-	var prelude = 0.
-	if not steady and threat > 0 and remaining <= 0.:
-		prelude = (1. - smoothstep(.15, 1.65, p.z - trigger)) * (.34 + .20 * cos(8. * clock))
-	room.mat.set_shader_parameter("outage", prelude)
-	drift = lerpf(drift, u, 1. - exp(-dt * 5.))
-	var side = (-1. if p.x > 0 else 1.) * drift if threat != 3 else 0.
-	if steady:
-		side = 0.
+	var depth = -local_player().z
 	var overhead = 0.
 	if not steady and room.obstacle in [1, 5, 6, 9]:
-		overhead = smoothstep(1., 5., -p.z) * (1. - smoothstep(14., 18., -p.z))
-	var target = Vector3(
-		p.x * .72 + side * .84, 3.24 + drift * .69 + overhead * 1.02, 4.32 + p.z - overhead * .7
-	)
+		overhead = smoothstep(1., 5., depth) * (1. - smoothstep(14., 18., depth))
+	var target = Vector3(p.x * .72, 3.24 + overhead * .94, 4.32 + p.z - overhead * .6)
 	camera.position = camera.position.lerp(target, 1. - exp(-dt * 11.))
 	camera.look_at(Vector3(p.x * .83, 1.02, p.z - 2.08))
-	room.mat.set_shader_parameter("subject", p)
-	var c = ACCENT[threat] if threat < 4 else Color.WHITE
-	room.mat.set_shader_parameter("alarm", Vector3(c.r, c.g, c.b))
-	room.mat.set_shader_parameter("warning", u * (.88 if steady else .72 + .24 * sin(timer * 9.)))
+	room.mat.set_shader_parameter("subject", local_player())
+	if previous_room:
+		previous_room.mat.set_shader_parameter("subject", p - previous_room.position)
+	if next_room and next_room.visible:
+		next_room.mat.set_shader_parameter("subject", p - next_room.position)
+	if chase:
+		room.flood(ink_z - local_player().z, steady)
 
 
 func popup(new_overlay):
@@ -661,13 +797,13 @@ func press(key):
 		"motion":
 			steady = not steady
 			save()
-		"hints":
-			hints = not hints
+		"scares":
+			scares = not scares
 			save()
 
 
 func _notification(what):
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state in ["walk", "cross"] and overlay == "":
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == "walk" and overlay == "":
 		popup("pause")
 
 
@@ -680,7 +816,7 @@ func _input(e):
 				press("pause")
 		elif overlay == "":
 			if e.keycode == KEY_ENTER:
-				if state == "lost" and timer > .65:
+				if state == "lost" and timer > .98:
 					press("same" if night else "retry")
 				elif state in ["title", "won"]:
 					press("start")

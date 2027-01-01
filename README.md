@@ -8,8 +8,8 @@ Clone or download this repository, open the folder with `project.godot` in Xogot
 
 - Drag the left stick to walk. You can also start a drag anywhere in the lower left part of the screen.
 - Tap **EDGE** to turn sideways and **FOLD** to fold down. Tap **STAND** to return to normal speed.
-- Enter the door with the same number as your display. Step on gold plates to lower bridges.
-- Use the field guide from the title screen or pause menu for help. Settings include sound, reduced motion and survival hints.
+- Match the door number to the one on your display. Hold the stick forward as the doors slide open. Your pose carries over. Step on gold plates to lower bridges.
+- Watch the room and listen. If something catches you, the death screen gives you a clue. The Field Guide keeps those clues between runs. Open it from the title screen or pause menu.
 
 Keyboard controls are WASD or arrows, Q for Edge, E or Space for Fold and P or Escape to pause. Mouse drags and clicks work too.
 
@@ -19,7 +19,7 @@ Keyboard controls are WASD or arrows, Q for Edge, E or Space for Fold and P or E
 
 **Night Shift** gives you one life and 100 randomized doors. Start with 45 seconds and earn seven per exit and five per crane, up to a minute. Use Replay File on the results screen to run the same route again.
 
-Checkpoints, settings and records stay on the device. Browser storage is separate from Xogot and may be unavailable in private browsing. The game includes sudden sounds and changing warning lights.
+Checkpoints, settings and records stay on the device. Browser storage is separate from Xogot and may be unavailable in private browsing. The game includes sudden sounds, blinking lights and jump scares. Use Settings to adjust sound, enable reduced motion or switch off jump scares.
 
 ## Building
 

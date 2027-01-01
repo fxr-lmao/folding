@@ -16,6 +16,7 @@ var view: Vector2
 var middle: Vector2
 var atmosphere = ColorRect.new()
 var hovered = ""
+var scare = ColorRect.new()
 
 
 func _ready():
@@ -27,6 +28,12 @@ func _ready():
 	atmosphere.material.shader = preload("res://atmosphere.gdshader")
 	atmosphere.material.set_shader_parameter("tex", preload("res://art/surface.png"))
 	material = ShaderMaterial.new()
+	add_child(scare)
+	scare.mouse_filter = MOUSE_FILTER_IGNORE
+	scare.material = ShaderMaterial.new()
+	scare.material.shader = preload("res://breach.gdshader")
+	scare.material.set_shader_parameter("grain_map", preload("res://art/surface.png"))
+	scare.hide()
 	material.shader = preload("res://film.gdshader")
 	material.set_shader_parameter("tex", preload("res://art/surface.png"))
 
@@ -192,16 +199,7 @@ func controls():
 		var c = INK if chosen else BONE
 		buttons[key] = Rect2(q - Vector2(70, 70), Vector2(140, 140))
 		draw_circle(q, 62, BONE if chosen else CLEAR)
-		draw_arc(
-			q,
-			62,
-			0,
-			TAU,
-			80,
-			GOLD if game.hints and game.remaining > 0 and game.threat == j else BONE,
-			4 if chosen else 2,
-			true
-		)
+		draw_arc(q, 62, 0, TAU, 80, BONE, 4 if chosen else 2, true)
 		icon(key, q - Vector2(0, 12), c)
 		label("STAND" if chosen else key.to_upper(), q + Vector2(0, 24), 17, c, mono, .5)
 
@@ -226,50 +224,11 @@ func play():
 	tool("pause", Vector2(view.x - 59, 61))
 	controls()
 	var x = middle.x
-	if g.remaining > 0:
-		var c = g.ACCENT[g.threat]
-		var p = Vector2(x, 78)
-		rect(p - Vector2(179, 47), Vector2(358, 108), INK)
-		label(g.DANGERS[g.threat], p - Vector2(0, 10), 37, c, bold, .5)
-		var desc = g.DEFENSE[g.threat] if g.hints else "INSPECTION IN PROGRESS"
-		label(desc, p + Vector2(0, 30), 18, BONE, mono, .5)
-		rect(p + Vector2(-179, 56), Vector2(358 * g.remaining / g.duration, 5), c)
-	elif g.chase:
-		rect(Vector2(x - 164, 30), Vector2(328, 93), INK)
-		label("INK FLOOD    /    RUN", Vector2(x, 60), 27, Color("cf95ff"), bold, .5)
-		label(
-			"%.1f m behind you" % maxf(0., g.ink_z - g.player.position.z), Vector2(x, 101), 16, BONE, mono, .5
-		)
-	elif g.note_time > 0:
+	# No advance callouts or highlighted controls. The facility is the tell.
+	if g.note_time > 0 and g.remaining <= 0 and not g.chase:
 		var w = small.get_string_size(g.note, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
 		rect(Vector2(x - w / 2, 119), Vector2(w, 44), CLEAR)
 		label(g.note, Vector2(x, 141), 17, BONE, small, .5)
-	elif g.hints:
-		var hint = ""
-		var p = g.player.position
-		if g.room.jaw_left and p.z > -13.28:
-			hint = "EDGE   /   Follow the center seam"
-		elif g.room.impostor and p.z > -16.:
-			hint = "Find the real door   /   %02d" % (g.stage + 1)
-		elif g.room.obstacle == 7 and p.z > -14.:
-			hint = "Fold to resist the conveyor belts"
-		elif g.room.bridge and not g.opened:
-			hint = "Step on the gold plate"
-		elif g.room.gate and p.z > -10.9:
-			hint = (
-				"EDGE   /   Slip through the slit"
-				if g.room.obstacle == 2
-				else "FOLD   /   Slide under the shutter"
-			)
-		elif p.z < -15 and absf(p.x - g.room.exit_x) > 1.1:
-			hint = "Exit to your left" if p.x > g.room.exit_x else "Exit to your right"
-		elif g.pose != 0:
-			hint = "Tap STAND to walk faster"
-		elif g.stage == 0:
-			hint = "Drag the stick to reach the numbered door"
-		if hint != "":
-			rect(Vector2(x - 234, view.y - 68), Vector2(468, 43), CLEAR)
-			label(hint, Vector2(x, view.y - 47), 17, BONE, small, .5)
 
 
 func sheet(head, sub):
@@ -305,7 +264,7 @@ func overlay_page():
 				var line = [
 					"One life. You start with 45 seconds on the clock.",
 					"Each exit adds 7 seconds. Each crane adds 5. Limit 60.",
-					"Inspections get faster as you go. Outrun the ink.",
+					"Inspections get faster as you go. Watch the lights.",
 					"No checkpoints. Replay the same file or start fresh."
 				][i]
 				label(line, p + Vector2(47, 201 + 47 * i), 20, BONE, small)
@@ -315,21 +274,25 @@ func overlay_page():
 			label(text, p + Vector2(47, 418), 20, GOLD)
 			button("night", "CLOCK IN", p + Vector2(46, 481), 336, true)
 		"guide":
-			sheet("FIELD GUIDE", "D.D.C.   /   SURVIVAL PROTOCOL")
-			var rows = [
-				["THE EYE", "Tap EDGE. Stay thin until the eye passes.", HOT],
-				["THE PRESS", "Tap FOLD. Stay flat until the teeth pass.", GOLD],
-				["CARBON", "Move out of the red lane before your copy hits.", Color("ff7890")],
-				["INK FLOOD", "Keep moving. Run to the numbered door.", Color("cf95ff")],
-				["GATES", "Use EDGE for slits and FOLD for low shutters.", BONE],
-				["BRIDGES", "Step on a gold plate to fold the wall down.", BONE],
-				["CRANES", "Find all 20 in one escape for a hidden ending.", GOLD]
-			]
-			for i in rows.size():
-				var q = p + Vector2(45, 193 + i * 46)
-				ln(q - Vector2(0, 23), q + Vector2(706, -23), Color("ffffff28"), 1.)
-				label(rows[i][0], q, 18, rows[i][2])
-				label(rows[i][1], q + Vector2(154, 0), 18, BONE, small)
+			sheet("FIELD GUIDE", "D.D.C.   /   RECOVERED INCIDENTS")
+			for i in 4:
+				var cause = game.NOTES.keys()[i]
+				var known = game.discovered.has(cause)
+				var q = p + Vector2(45, 190 + i * 75)
+				ln(q - Vector2(0, 20), q + Vector2(706, -20), Color("ffffff30"), 1)
+				if known:
+					label(cause, q, 17, GOLD)
+					label(game.NOTES[cause][0], q + Vector2(138, 0), 16, BONE, small)
+					label(game.NOTES[cause][1], q + Vector2(138, 25), 16, SOFT, small)
+				else:
+					label("FILE  0%d" % (i + 1), q, 17, SOFT)
+					for k in 3:
+						rect(
+							q + Vector2(138 + k * 137, -8),
+							Vector2(126 if k != 2 else 87, 17),
+							Color("3c3b39")
+						)
+			label("Each encounter you lose leaves a note in the file.", p + Vector2(45, 481), 18, GOLD, small)
 			label(
 				"Tap the same pose to stand. Story saves at each new wing.",
 				p + Vector2(45, 521),
@@ -357,12 +320,12 @@ func overlay_page():
 		"settings":
 			sheet("SETTINGS", "D.D.C.   /   PERSONAL ADJUSTMENTS")
 			for i in 3:
-				var key = ["sound", "motion", "hints"][i]
-				var enabled = [not game.muted, game.steady, game.hints][i]
+				var key = ["sound", "motion", "scares"][i]
+				var enabled = [not game.muted, game.steady, game.scares][i]
 				var q = p + Vector2(46, 194 + i * 96)
 				buttons[key] = Rect2(q, Vector2(700, 85))
 				ln(q, q + Vector2(700, 0), Color("ffffff40"), 1)
-				label(["Sound", "Reduced motion", "Survival hints"][i], q + Vector2(0, 42), 24)
+				label(["Sound", "Reduced motion", "Jump scares"][i], q + Vector2(0, 42), 24)
 				label("ON" if enabled else "OFF", q + Vector2(637, 42), 24, GOLD if enabled else SOFT)
 			label(
 				"Reduced motion steadies the camera and warning lights.",
@@ -384,12 +347,11 @@ func ending():
 		title = "ORIGINAL RELEASED"
 	sheet(title, "FILE %05d   /   DOOR %02d" % [game.run_id, game.stage + 1])
 	var cause = game.failure
-	var reason = [
-		"",
-		"Turn EDGE and stay there until the eye passes.",
-		"FOLD flat before the teeth reach you.",
-		"Walk sideways until you leave the red lane."
-	][mini(3, game.threat)]
+	var reason = ""
+	var observation = ""
+	if cause in game.NOTES:
+		observation = game.NOTES[cause][0]
+		reason = game.NOTES[cause][1]
 	if won:
 		cause = "ALL 20 CRANES RECOVERED" if game.cranes == 20 else "YOU WERE THE PHOTOCOPY."
 		reason = (
@@ -397,15 +359,15 @@ func ending():
 			if game.cranes == 20
 			else "They take you off the desk. Another sheet slides in."
 		)
-	if game.failure == "INK FLOOD":
-		reason = "Stand up and keep running. The ink follows behind you."
 	if game.failure == "OUT OF TIME":
 		reason = "Keep the clock alive with exits and paper cranes."
 	if game.night and won:
 		cause = "100 OF 100   /   CLOCKED OUT"
 		reason = "The lights go out. For once, nothing follows you."
-	label(cause, p + Vector2(46, 201), 23, GOLD)
-	label(reason, p + Vector2(46, 245), 20, BONE, small)
+	label(cause, p + Vector2(46, 196), 23, GOLD)
+	if observation != "":
+		label(observation, p + Vector2(46, 232), 19, SOFT, small)
+	label(reason, p + Vector2(46, 267 if observation != "" else 245), 20, BONE, small)
 	label(
 		"%s    /    %02d CRANES    /    %d RETRIES" % [fmt(game.elapsed), game.cranes, game.retries],
 		p + Vector2(46, 314),
@@ -445,10 +407,13 @@ func _draw():
 	var mat = atmosphere.material
 	mat.set_shader_parameter("menu", float(game.state == "title"))
 	mat.set_shader_parameter("dim", game.film)
-	mat.set_shader_parameter("alert", float(game.remaining > 0))
+	mat.set_shader_parameter(
+		"alert", clampf(.74 - (game.ink_z - game.local_player().z) * .11, .16, .76) if game.chase else 0.
+	)
 	mat.set_shader_parameter("motion", float(not game.steady))
-	var c = game.ACCENT[mini(3, game.threat)]
+	var c = Color("8e46bd")
 	mat.set_shader_parameter("danger", Vector3(c.r, c.g, c.b))
+	scare.hide()
 	if game.overlay != "":
 		overlay_page()
 		return
@@ -458,13 +423,17 @@ func _draw():
 		"walk":
 			play()
 		"lost":
-			if game.timer >= .65:
+			if game.timer >= .98:
 				ending()
+			elif game.scares and game.failure in game.NOTES:
+				scare.size = view
+				scare.material.set_shader_parameter("motion", float(not game.steady))
+				scare.material.set_shader_parameter("t", game.timer)
+				scare.material.set_shader_parameter("cause", game.NOTES.keys().find(game.failure) + 1)
+				scare.show()
 			else:
-				var f = smoothstep(.18, .65, game.timer)
-				rect(Vector2.ZERO, view, Color(.13, .012, .005, f * .91))
-				if game.timer > .25:
-					label("REJECTED", middle, 103, HOT, bold, .5)
+				rect(Vector2.ZERO, view, Color(.036, .018, .024, .88))
+				label("REJECTED", middle, 83, HOT, bold, .5)
 		"won":
 			ending()
 		"unfold":
