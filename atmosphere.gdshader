@@ -3,6 +3,7 @@ render_mode unshaded;
 uniform sampler2D tex : repeat_enable,filter_linear;
 uniform float menu;
 uniform float alert;
+uniform float injury;
 uniform vec3 danger;
 uniform float dim;
 uniform float motion;
@@ -18,5 +19,8 @@ void fragment(){
  float edge=abs(grain-.5);
  float a=min(.96,shade+red+.16*edge);
  col+=step(.5,grain)*edge*.082/(a+.1);
+ float tear=injury*smoothstep(.02,.34,d+.036*grain);
+ col=mix(col,vec3(.95,.099,.04),tear);
+ a=max(a,tear);
  COLOR=vec4(mix(col,vec3(.024,.028,.031),dim),mix(a,1.,dim));
 }

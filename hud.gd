@@ -160,7 +160,7 @@ func title():
 		var word = ["PLEASE", "REMAIN", "FLAT."][j]
 		label(word, Vector2(x - 3, y + 119 + j * sz * .955), sz, HOT if j == 2 else BONE, bold)
 	var base = Vector2(x, y + 459)
-	button("start", "STORY MODE" if game.checkpoint else "BEGIN ESCAPE", base, 321, true)
+	button("start", "BEGIN ESCAPE", base, 321, true)
 	button("shift", "NIGHT SHIFT", base + Vector2(0, 76), 321)
 	label("100", base + Vector2(273, 109), 18, GOLD, mono, .5)
 	buttons["guide"] = Rect2(base + Vector2(0, 150), Vector2(321, 58))
@@ -174,6 +174,15 @@ func title():
 		tail = "BEST   " + fmt(game.best) + "    /    %02d OF 20" % game.collected
 	if game.best > 0 or game.full_clear:
 		label(tail, Vector2(x, foot_y), 15, SOFT)
+	var stamp = Vector2(view.x - 338, base.y + 107)
+	button("daily", "DAILY FILE", stamp, 279)
+	label("20", stamp + Vector2(232, 33), 19, GOLD, mono, .5)
+	label(
+		("BEST  " + fmt(game.daily_best)) if game.daily_best > 0 else game.today + "  /  UTC",
+		stamp + Vector2(4, 92),
+		16,
+		BONE
+	)
 	var corner = Vector2(view.x - 163, view.y - 64)
 	for i in 29:
 		var w = 1 + (i * i + 7 * i) % 4
@@ -206,14 +215,14 @@ func controls():
 
 func play():
 	var g = game
-	var wing = g.stage / 5 % 4
+	var district = g.Route.DISTRICTS[g.room.theme]
 	rect(Vector2(30, 27), Vector2(263, 75), CLEAR)
 	rect(Vector2(30, 27), Vector2(5, 75), HOT)
 	label("%02d" % (g.stage + 1), Vector2(47, 63), 35 if g.night else 45, BONE, bold)
 	label("/100" if g.night else "/ 20", Vector2(106, 69), 16, SOFT)
-	label(g.WINGS[wing], Vector2(164, 50), 15, BONE)
+	label(district, Vector2(164, 50), 15, BONE)
 	label(
-		fmt(g.time_left if g.night else g.elapsed),
+		"PREP" if g.stage == 0 else fmt(g.time_left if g.night else g.elapsed),
 		Vector2(164, 77),
 		18,
 		(HOT if g.time_left < 12 else GOLD) if g.night else SOFT
@@ -223,12 +232,64 @@ func play():
 	label("%02d" % g.cranes, Vector2(view.x - 166, 61), 20, GOLD)
 	tool("pause", Vector2(view.x - 59, 61))
 	controls()
+	if g.show_split > 0 and g.remaining <= 0 and not g.chase:
+		var c = Color("9efbd8") if g.delta_time <= 0 else HOT
+		rect(Vector2(30, 107), Vector2(184, 41), CLEAR)
+		label("SPLIT  %+.2f s" % g.delta_time, Vector2(44, 127), 17, c)
+	var hp = Vector2(view.x - 363, 35)
+	rect(hp, Vector2(130, 53), CLEAR)
+	for i in 3:
+		var q = hp + Vector2(18 + 35 * i, 11)
+		var c = Color("ff6845") if g.hp == 1 else BONE
+		if i >= g.hp:
+			c = Color("514840")
+		shape(q, [Vector2.ZERO, Vector2(15, 0), Vector2(24, 9), Vector2(24, 31), Vector2(0, 31)], c)
+		shape(q, [Vector2(15, 0), Vector2(15, 9), Vector2(24, 9)], Color("79604c"))
+		if i < g.hp:
+			rect(q + Vector2(10, 11), Vector2(4, 13), INK)
+			rect(q + Vector2(5, 16), Vector2(14, 4), INK)
+	if g.room.locked:
+		var q = Vector2(view.x - 505, 35)
+		var c = Color("85ffcf") if g.has_key else GOLD
+		rect(q, Vector2(132, 53), CLEAR)
+		rect(q + Vector2(13, 15), Vector2(34, 23), c)
+		rect(q + Vector2(13, 20), Vector2(34, 5), INK)
+		label("READY" if g.has_key else "KEY ?", q + Vector2(58, 27), 18, c)
+	if g.boost > 0:
+		var q = Vector2(view.x - 222, 96)
+		rect(q, Vector2(113, 39), CLEAR)
+		label("+25%  " + str(ceili(g.boost)) + "s", q + Vector2(56, 19), 16, GOLD, mono, .5)
+	if g.nearby >= 0:
+		button(
+			"search",
+			"SEARCH  [F]" if not DisplayServer.is_touchscreen_available() else "SEARCH",
+			view - Vector2(286, 303),
+			244,
+			true
+		)
 	var x = middle.x
 	# No advance callouts or highlighted controls. The facility is the tell.
-	if g.note_time > 0 and g.remaining <= 0 and not g.chase:
+	var depth = -g.local_player().z
+	var hint = ""
+	if g.stage == 0 and not g.has_key:
+		if depth > 3.65 and depth < 4.76 and g.pose != 2:
+			hint = "FOLD   /   Slip beneath reception"
+		elif depth > 9.24 and depth < 10.44 and g.pose != 1:
+			hint = "EDGE   /   Turn sideways between the files"
+		elif depth > 12.23 and g.nearby < 0:
+			hint = "Find the desk with the gold marker"
+	if hint != "":
+		var w = small.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 44
+		rect(Vector2(x - w / 2, 113), Vector2(w, 47), CLEAR)
+		label(hint, Vector2(x, 136), 18, GOLD, small, .5)
+	elif g.note_time > 0 and g.remaining <= 0 and not g.chase:
 		var w = small.get_string_size(g.note, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
-		rect(Vector2(x - w / 2, 119), Vector2(w, 44), CLEAR)
-		label(g.note, Vector2(x, 141), 17, BONE, small, .5)
+		var y = 141.
+		if g.stage == 0 and w < view.x - 532:
+			x -= 36.
+			y = view.y - 82.
+		rect(Vector2(x - w / 2, y - 22), Vector2(w, 44), CLEAR)
+		label(g.note, Vector2(x, y), 17, BONE, small, .5)
 
 
 func sheet(head, sub):
@@ -244,27 +305,13 @@ func sheet(head, sub):
 func overlay_page():
 	var p = middle - Vector2(399, 299)
 	match game.overlay:
-		"continue":
-			sheet("STORY MODE", "D.D.C.   /   CHECKPOINT RECOVERED")
-			var info = game.checkpoint
-			label(
-				"DOOR %02d   /   %s" % [info.door + 1, game.WINGS[info.door / 5]],
-				p + Vector2(46, 207),
-				27,
-				GOLD
-			)
-			label("%s    /    %d CRANES" % [fmt(info.time), info.cranes], p + Vector2(46, 260), 20, BONE)
-			label("Continue from this wing, or start a clean run.", p + Vector2(46, 323), 21, BONE, small)
-			label("A new checkpoint replaces this one at door 06.", p + Vector2(46, 369), 19, SOFT, small)
-			button("resume", "CONTINUE", p + Vector2(46, 462), 336, true)
-			button("new", "NEW ESCAPE", p + Vector2(415, 462), 336)
 		"shift":
 			sheet("NIGHT SHIFT", "ENDURANCE     /     100 DOORS")
 			for i in 4:
 				var line = [
-					"One life. You start with 45 seconds on the clock.",
+					"Three health. Leave reception to start the 45s clock.",
 					"Each exit adds 7 seconds. Each crane adds 5. Limit 60.",
-					"Inspections get faster as you go. Watch the lights.",
+					"Search gold-marked desks for keys and supplies.",
 					"No checkpoints. Replay the same file or start fresh."
 				][i]
 				label(line, p + Vector2(47, 201 + 47 * i), 20, BONE, small)
@@ -275,15 +322,15 @@ func overlay_page():
 			button("night", "CLOCK IN", p + Vector2(46, 481), 336, true)
 		"guide":
 			sheet("FIELD GUIDE", "D.D.C.   /   RECOVERED INCIDENTS")
-			for i in 4:
+			for i in game.NOTES.size():
 				var cause = game.NOTES.keys()[i]
 				var known = game.discovered.has(cause)
-				var q = p + Vector2(45, 190 + i * 75)
+				var q = p + Vector2(45, 171 + i * 58)
 				ln(q - Vector2(0, 20), q + Vector2(706, -20), Color("ffffff30"), 1)
 				if known:
 					label(cause, q, 17, GOLD)
 					label(game.NOTES[cause][0], q + Vector2(138, 0), 16, BONE, small)
-					label(game.NOTES[cause][1], q + Vector2(138, 25), 16, SOFT, small)
+					label(game.NOTES[cause][1], q + Vector2(138, 21), 16, SOFT, small)
 				else:
 					label("FILE  0%d" % (i + 1), q, 17, SOFT)
 					for k in 3:
@@ -292,18 +339,17 @@ func overlay_page():
 							Vector2(126 if k != 2 else 87, 17),
 							Color("3c3b39")
 						)
-			label("Each encounter you lose leaves a note in the file.", p + Vector2(45, 481), 18, GOLD, small)
 			label(
-				"Tap the same pose to stand. Story saves at each new wing.",
+				"A hit reveals a file. Lose all three sheets and the run ends.",
 				p + Vector2(45, 521),
-				18,
-				SOFT,
+				17,
+				GOLD,
 				small
 			)
 			label(
-				"WASD / arrows   Move      Q   Edge      E   Fold      P   Pause",
+				"WASD / arrows   Move    Q   Edge    E   Fold    F   Search    P   Pause",
 				p + Vector2(45, 558),
-				17,
+				16,
 				SOFT,
 				small
 			)
@@ -359,6 +405,9 @@ func ending():
 			if game.cranes == 20
 			else "They take you off the desk. Another sheet slides in."
 		)
+	if game.failure == "FALSE EXIT":
+		observation = "All three doors had the same number."
+		reason = "The reader blinked red. Even the sign twitched."
 	if game.failure == "OUT OF TIME":
 		reason = "Keep the clock alive with exits and paper cranes."
 	if game.night and won:
@@ -369,29 +418,29 @@ func ending():
 		label(observation, p + Vector2(46, 232), 19, SOFT, small)
 	label(reason, p + Vector2(46, 267 if observation != "" else 245), 20, BONE, small)
 	label(
-		"%s    /    %02d CRANES    /    %d RETRIES" % [fmt(game.elapsed), game.cranes, game.retries],
+		(
+			"%s   /   %02d CRANES   /   %d HITS   /   %d DESKS"
+			% [fmt(game.elapsed), game.cranes, game.hits, game.drawers]
+		),
 		p + Vector2(46, 314),
 		18,
 		SOFT
 	)
-	var status = "Checkpoint at door %02d" % (1 + 5 * (game.stage / 5))
-	if won:
-		status = "New clean-run record" if game.record else "Finish without retries for a clean-run record."
+	var status = "Doors cleared   %d / %d" % [game.complete if won else game.stage, game.complete]
 	if game.night:
-		status = (
-			"Doors cleared   %d      /      Furthest   %d" % [100 if won else game.stage, game.night_best]
-		)
+		status += "     /     Furthest   %d" % game.night_best
+	if game.daily:
+		status += "     /     DAILY   " + game.daily_date
+	if won and game.record:
+		status += "   /   BEST TIME"
 	label(status, p + Vector2(46, 360), 18, GOLD)
-	if game.night:
-		button("night", "NEW SHIFT", p + Vector2(46, 415), 335, true)
-	else:
-		button(
-			"start" if won else "retry",
-			"NEW ESCAPE" if won else "RETRY WING",
-			p + Vector2(46, 415),
-			335,
-			true
-		)
+	button(
+		"night" if game.night else "start",
+		"NEW SHIFT" if game.night else "NEW ESCAPE",
+		p + Vector2(46, 415),
+		335,
+		true
+	)
 	button("same", "REPLAY FILE", p + Vector2(406, 415), 335)
 	button("home", "BACK TO TITLE", p + Vector2(46, 497), 695)
 
@@ -411,6 +460,7 @@ func _draw():
 		"alert", clampf(.74 - (game.ink_z - game.local_player().z) * .11, .16, .76) if game.chase else 0.
 	)
 	mat.set_shader_parameter("motion", float(not game.steady))
+	mat.set_shader_parameter("injury", game.injury if game.state == "walk" else 0.)
 	var c = Color("8e46bd")
 	mat.set_shader_parameter("danger", Vector3(c.r, c.g, c.b))
 	scare.hide()

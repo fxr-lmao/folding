@@ -1,4 +1,24 @@
 extends Node3D
+const Decor = preload("res://interiors.gd")
+const TINT = [
+	Color("ffd5a1"), Color("7ca4f9"), Color("d4d392"), Color("ff945c"), Color("adfaff"), Color("ffc28d")
+]
+const FLOOR = [
+	Color("387270"), Color("4c538b"), Color("9a774f"), Color("645046"), Color("bfdbd9"), Color("933e39")
+]
+var theme = 0
+var hazard = 0
+var walk_width = 3.78
+var passages = []
+var desks = []
+var locked = false
+var lock_sign
+var reader
+var sensors = []
+var tripped = []
+var shutter
+var shears
+var finder
 const Geometry = preload("res://geometry.gd")
 const Paper = preload("res://paper.gd")
 const DARK = Color("12171b")
@@ -183,49 +203,13 @@ func title():
 		motes.append(n)
 
 
-func architecture(b, side, host):
-	var tint = TRIM[wing]
-	var x = side * 4.5
-	b.box(Vector3(x, 2.45, -10), Vector3(.2, 5.2, 20), STEEL)
-	for i in range(10):
-		var z = -1 - 2 * i
-		b.box(Vector3(x - side * .13, 2.4, z), Vector3(.08, 4.9, 1.973), GREY)
-		b.box(Vector3(x - side * .19, .69, z), Vector3(.05, 1.38, 1.975), tint)
-		b.box(Vector3(x - side * .24, 1.5, z), Vector3(.075, .1, 1.975), DARK)
-		if wing == 2:
-			for j in range(5):
-				b.box(Vector3(x - side * .26, 1.72 + j * .56, z), Vector3(.15, .524, 1.9), Color("404b52"))
-				b.box(Vector3(x - side * .35, 1.72 + j * .56, z), Vector3(.03, .12, .32), WHITE)
-		if i % 3 == 0:
-			b.box(Vector3(x - side * .32, 2.45, z), Vector3(.53, 5, .36), DARK)
-			b.box(Vector3(x - side * .6, 2.45, z), Vector3(.07, 5, .29), tint)
-			b.box(Vector3(x - side * .65, 1.28, z), Vector3(.08, 1.18, .069), WASH[wing], 2)
-			wall_glow.append(glow(host, Vector3(x - side * .82, 1.38, z + .16), 1.2, WASH[wing] * .22, 2.3))
-		elif wing == 0 or wing == 3:
-			b.box(Vector3(x - side * .24, 2.68, z), Vector3(.08, 1.55, 1.88), DARK)
-			for j in 6:
-				b.box(Vector3(x - side * .31, 2.1 + j * .22, z), Vector3(.09, .07, 1.8), STEEL)
-		elif wing == 1:
-			for j in 4:
-				b.box(Vector3(x - side * .38, 2 + j * .48, z), Vector3(.42, .4, 2), tint if j == 1 else DARK)
-	for i in 3:
-		b.box(Vector3(side * (3.75 - i * .32), 4.44, -10), Vector3(.25, .3, 20), tint if i == 1 else DARK)
-	b.box(Vector3(x - side * .28, .13, -10), Vector3(.3, .26, 20), DARK)
-	for z in [-4, -10, -16]:
-		wire(
-			b,
-			Vector3(side * 3.84, 4.52, z),
-			Vector3(side * .89, 4.77, z - .9),
-			rng.randf_range(.5, 1.3),
-			.038,
-			DARK
-		)
-		b.box(Vector3(side * 2.24, 4.77, z), Vector3(4.4, .23, .28), DARK)
-		b.box(Vector3(side * .8, 4.59, z), Vector3(1.59, .088, .28), WASH[wing], 2)
-
-
 # Build the next room in small batches while the current room is traversed.
-func prepare(index, kind, exit, side, seed_id):
+func prepare(index, kind, exit, side, seed_id, decor, enemy):
+	theme = decor
+	hazard = enemy
+	locked = kind in [10, 11]
+	walk_width = 7.25 if kind == 10 else 3.78
+	mat.set_shader_parameter("decor", float(theme))
 	position.z = -LENGTH * index
 	mat.set_shader_parameter("room_z", position.z)
 	mat.set_shader_parameter("subject", Vector3(0., 0., 8.))
@@ -254,7 +238,7 @@ func complete_build():
 func flank(side):
 	var geo = Geometry.new()
 	var host = left if side < 0 else right
-	architecture(geo, side, host)
+	Decor.flank(self, geo, side, host)
 	geo.make(host, mat)
 
 
@@ -267,7 +251,7 @@ func structure(index, kind, exit, side, seed_id):
 	obstacle = kind
 	exit_x = exit
 	slot = side * 1.46 if index > 2 else 0.
-	var tint = WASH[wing]
+	var tint = TINT[theme]
 	mat.set_shader_parameter("wash", Vector3(tint.r, tint.g, tint.b))
 
 	left = Node3D.new()
@@ -278,23 +262,22 @@ func structure(index, kind, exit, side, seed_id):
 
 
 func floor_and_exit(index, kind, side):
-	var tint = WASH[wing]
+	var tint = TINT[theme]
 	var b = Geometry.new()
 	floor_batch = b
 	var back = Geometry.new()
-	for z in [-4, -10, -16]:
-		ceiling_glow.append(glow(self, Vector3(0, 4.36, z + .08), 6, tint * .37, .33))
+	Decor.lights(self, b)
 	for j in range(-10, 0):
 		var z = 2 * j + 1
 		if kind == 4 and z >= -13 and z <= -9:
 			continue
-		b.box(Vector3(0, -.17, z), Vector3(9, .34, 2.0), Color("797f80"))
+		b.box(Vector3(0, -.17, z), Vector3(9, .34, 2.0), FLOOR[theme])
 		for x in [-3, -1, 1, 3]:
 			b.box(Vector3(x, .002, z), Vector3(.014, .003, 2), DARK)
 		for k in [-1, 1]:
 			b.box(Vector3(k * 3.55, .004, z), Vector3(.085, .008, 1.96), WHITE)
 			b.box(Vector3(k * 3.77, .005, z), Vector3(.14, .009, .3), tint, 2)
-	b.box(Vector3(0, 5.03, -10), Vector3(9, .15, 20), DARK)
+	b.box(Vector3(0, 5.03, -10), Vector3(9, .15, 20), STEEL if theme in [0, 4] else DARK)
 	for j in range(3):
 		var z = -2.1 - j * 6.5
 		if kind == 4 and j == 1:
@@ -302,7 +285,7 @@ func floor_and_exit(index, kind, side):
 		for k in [-1, 1]:
 			b.rod(Vector3(k * .42, .01, z + .24), Vector3(0, .01, z), .048, WHITE)
 	if kind != 4:
-		sheets(b, 12 + wing * 8, -18, -.35)
+		sheets(b, 9 if theme in [0, 1, 4] else 21, -18, -.35)
 	else:
 		sheets(b, 12, -6, -.35)
 	# Cut an actual opening. Side panels and header retract behind the player
@@ -328,30 +311,18 @@ func floor_and_exit(index, kind, side):
 	back.box(Vector3(exit_x, 3.40, -19.68), Vector3(2.87, .22, .37), DARK)
 	back.box(Vector3(exit_x, 3.35, -19.47), Vector3(2.74, .068, .06), SAFE, 1)
 	threshold_sign = letters(hinge, "%02d" % (index + 1), Vector3(exit_x, 1.84, -19.65), WHITE, 1.10)
-	letters(hinge, "E X I T", Vector3(exit_x, 3.83, -19.62), SAFE, .44, 0, true)
-	glow(hinge, Vector3(exit_x, 3.33, -19.4), 4.3, Color(.14, .46, .29), .32)
-	b.box(Vector3(exit_x, .008, -19.7), Vector3(2.46, .016, .58), DARK)
-	b.box(Vector3(exit_x, .018, -19.44), Vector3(2.45, .012, .045), SAFE, 1)
-	for k in [-1, 1]:
-		var host = left if k == -1 else right
-		letters(
-			host,
-			["INTAKE", "THE PRESS", "ARCHIVES", "RESTORATION"][wing],
-			Vector3(k * 4.08, 3.91, -7),
-			WHITE,
-			.34,
-			-k * PI / 2,
-			true
-		)
+	lock_sign = letters(
+		hinge,
+		"LOCKED" if locked else "E X I T",
+		Vector3(exit_x, 3.83, -19.61),
+		GOLD if locked else SAFE,
+		.44,
+		0,
+		true
+	)
+	reader = door_reader(exit_x, false)
+	doorstep(b, exit_x)
 	variations(b, back, index, kind, side)
-	if index > 2:
-		for k in [-1, 1]:
-			if rng.randf() < .68:
-				var witness = Paper.new()
-				witness.haunted = true
-				add_child(witness)
-				witness.position = Vector3(3.81 * k, .03, rng.randf_range(-14, -6))
-				watchers.append(witness)
 	back.make(hinge, mat)
 
 
@@ -417,12 +388,91 @@ func furniture(kind, side):
 		bridge_caption = letters(bridge, "BRIDGE", Vector3(0, 2.2, .017), GOLD, .54)
 		bridge_status = letters(bridge, "01   /   OFFLINE", Vector3(0, 1.55, .019), WHITE, .23, 0, true)
 		g.make(bridge, mat)
+	Decor.records(self, b, kind, side)
 	static_mesh = b.make(self, mat)
 	collectible = sprite(self, preload("res://art/crane.svg"), Vector3(-side * 2.81, 1.0, -16.6), .83)
 	glow(collectible, Vector3.BACK * .03, 2.35, Color(.43, .23, .035))
 
 
+func doorstep(b, x):
+	glow(hinge, Vector3(x, 3.33, -19.31), 4.3, Color(.14, .46, .29), .32)
+	b.box(Vector3(x, .008, -19.7), Vector3(2.46, .016, .58), DARK)
+	b.box(Vector3(x, .018, -19.44), Vector3(2.45, .012, .045), SAFE, 1)
+
+
+func door_reader(x, fake):
+	var plate = Geometry.new()
+	plate.box(Vector3(x + .874, 1.46, -19.462), Vector3(.43, .75, .16), DARK)
+	plate.box(Vector3(x + .874, 1.32, -19.364), Vector3(.28, .062, .035), WHITE)
+	plate.box(Vector3(x + .874, 1.184, -19.364), Vector3(.13, .039, .035), STEEL)
+	var shell = plate.make(hinge, mat)
+	var col = RED if fake else (GOLD if locked else SAFE)
+	var lamp = letters(
+		shell, "×" if fake else ("▪" if locked else "✓"), Vector3(x + .874, 1.646, -19.336), col, .29, 0, true
+	)
+	var led = glow(shell, Vector3(x + .874, 1.645, -19.32), .91, col, .67)
+	var line = Geometry.new()
+	line.box(Vector3(x + .874, 1.94, -19.375), Vector3(.355, .078, .077), col, 1)
+	var strip = line.make(shell, mat)
+	return {"lamp": lamp, "led": led, "strip": strip, "shell": shell}
+
+
+func unlock():
+	lock_sign.text = "E X I T"
+	lock_sign.modulate = SAFE
+	reader.strip.hide()
+	reader.lamp.text = "OK"
+	reader.lamp.pixel_size = .17 / 88.
+	reader.lamp.modulate = SAFE
+	reader.led.material_override.albedo_color = SAFE
+
+
+func trip(x):
+	tripped.append(x)
+	impostor.position = Vector3(x, 1.93, -19.19)
+	impostor.show()
+	for sensor in sensors:
+		if sensor.x == x:
+			sensor.sign.text = "X"
+			sensor.sign.modulate = RED
+			sensor.reader.shell.hide()
+
+
+func closest_desk(p):
+	for i in desks.size():
+		var d = desks[i]
+		if not d.used and d.point.distance_to(p) < 2.52:
+			return i
+	return -1
+
+
+func search(i):
+	var d = desks[i]
+	if d.used:
+		return ""
+	d.used = true
+	d.tab.hide()
+	return d.item
+
+
+func in_passage(z):
+	for slot_info in passages:
+		if absf(slot_info.z - z) < slot_info.depth:
+			return true
+	return false
+
+
 func threats():
+	if hazard == 5:
+		shutter = sprite(self, preload("res://art/shutter.svg"), Vector3.ZERO, 3.18)
+		shutter.hide()
+		finder = sprite(self, preload("res://art/finder.svg"), Vector3.ZERO, 3.45)
+		finder.hide()
+	elif hazard == 6:
+		shears = sprite(self, preload("res://art/shears.svg"), Vector3.ZERO, 4.98)
+		shears.hide()
+	if hazard not in [1, 2, 3]:
+		return
 	eye = sprite(self, preload("res://art/eye.svg"), Vector3.ZERO, 3.24)
 	glow(eye, Vector3.FORWARD * .03, 7, Color(.69, .048, .017), .69)
 	eye.hide()
@@ -512,7 +562,6 @@ var decoys = []
 var jaw_left: Node3D
 var jaw_right: Node3D
 var stain: Node3D
-var watchers = []
 var impostor: Node3D
 var bridge_caption: Node3D
 var bridge_status: Node3D
@@ -562,24 +611,22 @@ func variations(b, back, index, kind, side):
 			belts.append(conveyor.make(self, mat))
 		letters(self, "CROSSFEED", Vector3(0, 4.3, -13), GOLD, .46)
 	elif kind == 8:
-		# Only the door matching the HUD is real.
-		var other = index + 1
 		for x in [-2.92, 0., 2.92]:
-			if abs(x - exit_x) < .2:
+			if absf(x - exit_x) < .2:
 				continue
-			other += 1
 			decoys.append(x)
-			back.box(Vector3(x, 1.67, -19.82), Vector3(2.77, 3.4, .25), DARK)
+			back.box(Vector3(x, 1.67, -19.68), Vector3(2.75, 3.4, .093), DARK)
 			for k in [-1, 1]:
-				back.box(Vector3(x + k * .615, 1.52, -19.62), Vector3(1.19, 3.08, .18), TRIM[wing])
-				back.box(Vector3(x + k * 1.32, 1.7, -19.63), Vector3(.048, 3.3, .06), SAFE, 1)
-			back.box(Vector3(x, 3.35, -19.62), Vector3(2.68, .08, .06), SAFE, 1)
-			letters(hinge, "%02d" % other, Vector3(x, 1.87, -19.49), WHITE, 1.12)
-			letters(hinge, "E X I T", Vector3(x, 3.85, -19.87), SAFE, .44, 0, true)
-			letters(
-				hinge, "D.D.C.   /   SECTOR  %02d" % (wing + 1), Vector3(x, .65, -19.5), WHITE, .14, 0, true
-			)
-			glow(hinge, Vector3(x, 3.33, -19.51), 4.3, Color(.14, .46, .29), .32)
+				back.box(Vector3(x + k * .63, 1.7, -19.59), Vector3(1.27, 3.4, .092), TRIM[wing])
+				back.box(Vector3(x + k * .04, 1.7, -19.533), Vector3(.063, 3.4, .018), DARK)
+				back.box(Vector3(x + k * .63, .18, -19.53), Vector3(1.23, .18, .02), DARK)
+				back.box(Vector3(x + k * 1.33, 1.7, -19.49), Vector3(.058, 3.4, .055), SAFE, 1)
+			back.box(Vector3(x, 3.4, -19.61), Vector3(2.84, .22, .25), DARK)
+			back.box(Vector3(x, 3.35, -19.47), Vector3(2.74, .068, .06), SAFE, 1)
+			var label = letters(hinge, "%02d" % (index + 1), Vector3(x, 1.84, -19.466), WHITE, 1.10)
+			letters(hinge, "E X I T", Vector3(x, 3.83, -19.61), SAFE, .44, 0, true)
+			doorstep(b, x)
+			sensors.append({"x": x, "reader": door_reader(x, true), "sign": label})
 		impostor = sprite(hinge, preload("res://art/eye.svg"), Vector3.ZERO, 2.66)
 		impostor.hide()
 	elif kind == 9:
@@ -607,7 +654,38 @@ func variations(b, back, index, kind, side):
 		letters(self, "COMPACTOR", Vector3(0, 2.94, -10.), WHITE, .21, 0, true)
 
 
-func motion(t, dt, p):
+# Fold the partition toward the camera after the character clears its front.
+# Geometry was batched in room coordinates, so rotate around the floor seam.
+func fold_back(node, z, distance, steady):
+	if steady:
+		node.visible = distance < .25
+		return
+	var turn = smoothstep(.05, 1.96, distance)
+	node.visible = distance < 5.25
+	if not node.visible:
+		return
+	var pivot = Vector3(0, 0, z)
+	var thin = 1. - .982 * smoothstep(.0, .78, turn)
+	var basis = Basis(Vector3.RIGHT, turn * PI * .5) * Basis.from_scale(Vector3(1, 1, thin))
+	node.transform = Transform3D(basis, pivot - basis * pivot + Vector3.UP * .032 * turn)
+
+
+func motion(t, dt, p, steady):
+	for d in desks:
+		if d.used:
+			d.drawer.position.z = move_toward(d.drawer.position.z, d.point.y + .226, dt * 1.52)
+		elif not steady:
+			d.tab.position.y = 2.23 + sin(t * 3. + d.point.y) * .083
+	for sensor in sensors:
+		if sensor.x in tripped:
+			continue
+		var u = fposmod(t + sensor.x * .51, 2.02)
+		sensor.sign.position.x = sensor.x + (.108 * sin(u * 74.) if not steady and u < .19 else 0.)
+		sensor.reader.led.scale.x = .8 if steady else .83 + .37 * sin(6. * u)
+	for gap in passages:
+		fold_back(gap.node, gap.z, gap.z - p.z, steady)
+	if gate:
+		fold_back(gate, -10., -10. - p.z, steady)
 	for i in belts.size():
 		belts[i].position.x = fmod(t * 2.12, 1.) * direction * (1 if i % 2 == 0 else -1)
 	if jaw_left:
@@ -615,9 +693,6 @@ func motion(t, dt, p):
 		jaw_gap = move_toward(jaw_gap, width, dt * 5.6)
 		jaw_left.position.x = -jaw_gap
 		jaw_right.position.x = jaw_gap
-	for n in watchers:
-		n.visible = p.z > n.position.z - 5.0
-		n.rotation.y = atan2(p.x - n.position.x, p.z - n.position.z)
 
 
 func ink():
@@ -634,6 +709,7 @@ func ink():
 
 
 func open_door(dt):
+	reader.shell.hide()
 	aperture = minf(1., aperture + dt * 2.5)
 	for i in 2:
 		leaves[i].position.x = (-1 if i == 0 else 1) * smoothstep(0., 1., aperture) * 1.36
@@ -657,9 +733,9 @@ func clear_frame(distance):
 func entrance():
 	# Only the first room of a fresh attempt needs floor behind the camera.
 	var geo = Geometry.new()
-	geo.box(Vector3(0, -.17, 3.), Vector3(9, .34, 6.), STEEL)
+	geo.box(Vector3(0, -.17, 3.), Vector3(walk_width * 2. + 1.5, .34, 6.), FLOOR[theme])
 	for k in [-1, 1]:
-		geo.box(Vector3(k * 4.46, 2.45, 3.), Vector3(.24, 5., 6.), DARK)
+		geo.box(Vector3(k * (walk_width + .68), 2.45, 3.), Vector3(.24, 5., 6.), DARK)
 	geo.make(self, mat)
 
 
@@ -698,10 +774,24 @@ func tell(kind, u, x, p, steady):
 			mat.set_shader_parameter("lane", x)
 			lighting(Vector3(.69, .13, .21), .24, .085)
 
+		5:
+			finder.visible = u < .83
+			finder.position = Vector3(p.x * .84, 1.88, p.z - 2.8)
+			finder.scale = Vector3.ONE * (.86 if steady else 1.4 - .66 * u)
+			lighting(Vector3(.65, .76, 1.), .77, .14)
+		6:
+			mat.set_shader_parameter("cut_side", x)
+			lighting(Vector3(1., .26, .09), .32, .08)
+
 
 func clear_tell():
-	glint.hide()
-	band.hide()
+	if glint:
+		glint.hide()
+	if band:
+		band.hide()
+	if finder:
+		finder.hide()
+	mat.set_shader_parameter("cut_side", 0.)
 	mat.set_shader_parameter("lane", 40.)
 	mat.set_shader_parameter("breaker", 0.)
 

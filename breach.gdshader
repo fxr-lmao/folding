@@ -77,6 +77,33 @@ vec3 ink(vec2 p,float g){
  }
  return col;
 }
+vec3 shutter(vec2 p,float g){
+ float a=atan(p.y,p.x+.001);
+ float d=length(p);
+ float iris=.36-.27*smoothstep(.02,.27,t);
+ vec3 c=mix(black,vec3(.53,.84,1.),fract(1.27*a+t+d));
+ if(d<iris)c=red;
+ if(d<iris*.69)c=black;
+ if(abs(d-.4)<.035 || abs(d-.5)<.04)c=black;
+ if(abs(d-.44)<.015)c=paper;
+ if(d>.58)c=black;
+ c+=.76*vec3(.57,.86,1.)*exp(-42.*abs(t-.19));
+ return c*(.7+.52*g);
+}
+vec3 split(vec2 p,float g){
+ float angle=.68-.62*smoothstep(.04,.31,t);
+ vec2 d=abs(p);
+ float blade=abs(d.y-angle*d.x);
+ vec3 c=red*(g+.28);
+ if(d.x<.44 && d.y<.27)c=black;
+ if(length((d-vec2(.19,.105))*vec2(.61,1.6))<.066)c=red;
+ if(blade<.115)c=black;
+ if(blade<.091)c=paper*(.44+g);
+ if(blade<.047)c=vec3(.49,.54,.61)*(.67+g);
+ if(length(p)<.094)c=black;
+ if(length(p)<.058)c=red;
+ return c;
+}
 void fragment(){
  vec2 p=(UV-.5)*vec2(SCREEN_PIXEL_SIZE.y/SCREEN_PIXEL_SIZE.x,1.);
  float wave=motion*(1.-smoothstep(.25,.72,t));
@@ -90,7 +117,9 @@ void fragment(){
  if(cause==1) col=glare(p,grit);
  else if(cause==2) col=shears(p,grit);
  else if(cause==3) col=copy_face(p,grit);
- else col=ink(p,grit);
+ else if(cause==4) col=ink(p,grit);
+ else if(cause==5) col=shutter(p,grit);
+ else col=split(p,grit);
  col*=.68+.4*grit+.18*noise.r;
  col+=.097*noise.r;
  col*=1.-smoothstep(.39,.95,length(UV-.5));
