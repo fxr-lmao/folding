@@ -113,8 +113,11 @@ func paper_screen():
 	var msg = "Drag the dot to the ring"
 	if dragging:
 		var d = drag_tip.distance_to(steps[scores.size()][1])
-		if d < 110:
-			msg = "Release now  •  %d%%" % roundi(Fold.accuracy(d,data.levels[1],data.levels[2])*100)
+		var live_score = Fold.accuracy(d,data.levels[1],data.levels[2])
+		if live_score >= 1.0:
+			msg = "Release now  •  100%"
+		elif d < 110:
+			msg = "Move closer  •  %d%%" % mini(99,roundi(live_score*100))
 		else:
 			msg = "Line up the corner"
 	if settle > 0:
